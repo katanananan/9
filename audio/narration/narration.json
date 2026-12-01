@@ -1,0 +1,38 @@
+{
+  "n1": {
+    "text": "もう何年も、着けていない指輪は、ありませんか？",
+    "phonemes": "moː naɴ neɴ mo, ʦɨke te inai jɯbʲiβa βa, aɾʲimaseɴ ka?",
+    "duration": 3.322,
+    "sr": 24000
+  },
+  "n1b": {
+    "text": "ジュエリーケースの奥、眠っていませんか？",
+    "phonemes": "ʥɨeɾʲiː keːsɨ no okɯ, nemɯʔte i maseɴ ka?",
+    "duration": 2.605,
+    "sr": 24000
+  },
+  "n2": {
+    "text": "大切な思い出は、そのままに。",
+    "phonemes": "taiseʦɨ na omoide βa, sono mama ɲi.",
+    "duration": 2.231,
+    "sr": 24000
+  },
+  "n3": {
+    "text": "今のあなたに似合う、新しいかたちへ。",
+    "phonemes": "ima no anata ɲi ɲiaɯ, ataɾaɕiː kataʨi e.",
+    "duration": 2.764,
+    "sr": 24000
+  },
+  "n4": {
+    "text": "もう一度、毎日身につけたくなるジュエリーに。",
+    "phonemes": "moː iʨido, maiɲiʨi mʲi ɲi ʦɨke takɯ naɾɯ ʥɨeɾʲiː ɲi.",
+    "duration": 3.031,
+    "sr": 24000
+  },
+  "n5": {
+    "text": "まずは写真で、概算を見てみませんか。",
+    "phonemes": "mazɨ βa ɕaɕiɴ de, ɡaisaɴ o mʲite mʲi maseɴ ka.",
+    "duration": 2.907,
+    "sr": 24000
+  }
+}

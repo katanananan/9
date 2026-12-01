@@ -1,0 +1,9 @@
+node_modules/
+video/out/
+.DS_Store
+__pycache__/
+# 元素材・お客様のジュエリー写真はコミットしない（このリポジトリは public）
+video/public/assets/**
+!video/public/assets/README.md
+# 再生成できる中間音声
+video/public/audio/stem_*.wav

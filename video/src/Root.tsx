@@ -1,0 +1,13 @@
+import {Composition} from 'remotion';
+import {SayRemake, SayRemakeProps} from './SayRemake';
+
+const common = {component: SayRemake, durationInFrames: 900, fps: 30, width: 1080, height: 1920} as const;
+
+export const Root: React.FC = () => (
+  <>
+    {/* 本命：依頼文のコピー「もう何年も、着けていない指輪は、ありませんか？」 */}
+    <Composition id="SayRemake" {...common} defaultProps={{hook: 'A'} as SayRemakeProps} />
+    {/* 比較用：投稿戦略 第3章 フック案1「ジュエリーケースの奥、眠っていませんか？」 */}
+    <Composition id="SayRemakeHookB" {...common} defaultProps={{hook: 'B'} as SayRemakeProps} />
+  </>
+);
