@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fish Swarm</title>
+<script type="importmap">
+  { "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/examples/jsm/" } }
+</script>
+<style>
+  :root {
+    --bg: #0f1418; --panel: #172027; --line: #26323b; --text: #dfe8ee; --muted: #8aa0ae;
+    --accent: #3fb6ff; --warn: #ffb347; --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.5 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  #app { display: grid; grid-template-columns: 300px 1fr; height: 100%; }
+  #side { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 12px 14px 40px; }
+  #main { display: grid; grid-template-rows: 1fr auto auto; min-width: 0; min-height: 0; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  h2 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 18px 0 6px; letter-spacing: .04em; }
+  .sub { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+  label.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; margin: 7px 0; }
+  label.row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+  label.row output { color: var(--accent); font-variant-numeric: tabular-nums; }
+  label.check { display: flex; gap: 6px; align-items: center; margin: 7px 0; }
+  select, input[type=number] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+  button, .file { background: #22313b; color: var(--text); border: 1px solid #335060; border-radius: 6px; padding: 6px 10px;
+    cursor: pointer; font: inherit; display: inline-block; }
+  button:hover, .file:hover { border-color: var(--accent); }
+  button.primary { background: #135d86; border-color: #1f86bf; width: 100%; padding: 9px; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .file input { display: none; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  details { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin: 6px 0; }
+  summary { cursor: pointer; color: var(--muted); }
+  #species { max-height: 240px; overflow-y: auto; columns: 2; column-gap: 8px; font-size: 12px; }
+  #species label { display: flex; gap: 4px; align-items: center; break-inside: avoid; }
+  #stageWrap { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; padding: 12px; }
+  #stage { position: relative; max-width: 100%; max-height: 100%;
+    background: repeating-conic-gradient(#1d262d 0% 25%, #151c21 0% 50%) 50% / 24px 24px; }
+  #stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #timeline { display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); }
+  #timeline input { flex: 1; accent-color: var(--accent); }
+  #frameLabel { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 120px; text-align: right; }
+  #status { padding: 6px 14px; border-top: 1px solid var(--line); color: var(--muted); min-height: 30px; white-space: pre-wrap; }
+  #status.err { color: var(--err); }
+  #status.warn { color: var(--warn); }
+  .hide { display: none !important; }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    #side { max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <h1>Fish Swarm — 魚の大群</h1>
+    <p class="sub">トラッキングしたカメラで魚の群れを描き、実写に重ねる透過 PNG 連番を書き出します。</p>
+
+    <h2>素材</h2>
+    <div class="btns">
+      <label class="file">カメラ JSON を開く<input id="cameraFile" type="file" accept=".json,application/json"></label>
+      <label class="file">実写（プレビュー用）<input id="plateFile" type="file" accept="video/*"></label>
+    </div>
+    <div id="cameraInfo" class="sub">カメラ: デモ用</div>
+    <label class="row">実写の濃さ <output id="plateOpacityOut">1.00</output>
+      <input id="plateOpacity" type="range" min="0" max="1" step="0.05" value="1"></label>
+    <label class="check"><input id="showGrid" type="checkbox" checked> 床のグリッド（合わせ確認用）</label>
+    <label class="check"><input id="showPoints" type="checkbox" checked> 追跡点（黄色の点）</label>
+
+    <h2>群れ</h2>
+    <div id="controls"></div>
+    <details>
+      <summary>使う魚（<span id="speciesCount">0</span> 種類）</summary>
+      <div class="btns"><button id="speciesAll" type="button">全部</button><button id="speciesNone" type="button">なし</button></div>
+      <div id="species"></div>
+    </details>
+
+    <h2>ライト</h2>
+    <div id="lightControls"></div>
+
+    <h2>書き出し</h2>
+    <div id="renderControls"></div>
+    <button id="exportBtn" class="primary" type="button">PNG 連番を書き出す（フォルダを選ぶ）</button>
+    <div class="btns">
+      <button id="saveSettings" type="button">設定を保存</button>
+      <label class="file">設定を読み込む<input id="loadSettings" type="file" accept=".json"></label>
+      <button id="resetSettings" type="button">初期設定に戻す</button>
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="stageWrap"><div id="stage"><video id="plate" muted playsinline preload="auto"></video><canvas id="view"></canvas></div></div>
+    <div id="timeline">
+      <button id="playBtn" type="button">▶ 再生</button>
+      <input id="frameSlider" type="range" min="1" max="1" value="1">
+      <span id="frameLabel">-</span>
+    </div>
+    <div id="status">読み込み中…</div>
+  </main>
+</div>
+
+<script type="module">
+import { CONFIG } from './config.js';
+import { CameraTrack, simulate, SwarmView, deepMerge, loadAvailableFish } from './swarm.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const HEADLESS = params.has('headless');
+const STORE = 'fish-swarm.settings.v1';
+
+function status(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
+function getPath(o, p) { return p.split('.').reduce((a, k) => a?.[k], o); }
+function setPath(o, p, v) { const ks = p.split('.'); const last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; }
+
+function loadStored() {
+  if (HEADLESS) return undefined;
+  try { return JSON.parse(localStorage.getItem(STORE) ?? 'null') ?? undefined; } catch { return undefined; }
+}
+function store() {
+  if (HEADLESS) return;
+  try { localStorage.setItem(STORE, JSON.stringify(cfg)); } catch { /* 保存できなくても動く */ }
+}
+
+let cfg = deepMerge(CONFIG, loadStored());
+if (params.get('settings')) {
+  const s = params.get('settings');
+  cfg = deepMerge(CONFIG, s.trim().startsWith('{') ? JSON.parse(s) : await (await fetch(s)).json());
+}
+
+const view = new SwarmView($('view'));
+let track = CameraTrack.demo();
+let available = [];
+let frame = 1;
+let playing = false;
+
+// ---------------------------------------------------------------------- コントロール
+const SIM = 'sim', LOOK = 'look';
+const CONTROLS = [
+  ['controls', 'count', '魚の数', 'range', [20, 1500, 10], SIM],
+  ['controls', 'shape', '群れの形', 'select', [['river', '川（画面を横切る流れ）'], ['vortex', '渦（トルネード）']], SIM],
+  ['controls', 'river.direction', '流れる向き', 'select', [['right', '右へ'], ['left', '左へ'], ['toward', '手前へ'], ['away', '奥へ']], SIM, 'river'],
+  ['controls', 'river.height', '流れの高さ (m)', 'range', [0.1, 4, 0.05], SIM, 'river'],
+  ['controls', 'river.width', '流れの幅 (m)', 'range', [0.2, 6, 0.05], SIM, 'river'],
+  ['controls', 'river.thickness', '流れの厚み (m)', 'range', [0.1, 3, 0.05], SIM, 'river'],
+  ['controls', 'vortex.radius', '渦の半径 (m)', 'range', [0.3, 6, 0.05], SIM, 'vortex'],
+  ['controls', 'vortex.ringWidth', '渦の帯の太さ (m)', 'range', [0.1, 3, 0.05], SIM, 'vortex'],
+  ['controls', 'vortex.heightMin', '渦の下端 (m)', 'range', [0, 4, 0.05], SIM, 'vortex'],
+  ['controls', 'vortex.heightMax', '渦の上端 (m)', 'range', [0.2, 6, 0.05], SIM, 'vortex'],
+  ['controls', 'vortex.clockwise', '上から見て時計回り', 'checkbox', null, SIM, 'vortex'],
+  ['controls', 'speed', '速さ (m/s)', 'range', [0.1, 4, 0.05], SIM],
+  ['controls', 'size.scale', '大きさ（倍）', 'range', [0.2, 5, 0.05], SIM],
+  ['controls', 'size.minCm', 'いちばん小さい魚 (cm)', 'range', [2, 100, 1], SIM],
+  ['controls', 'size.maxCm', 'いちばん大きい魚 (cm)', 'range', [10, 300, 1], SIM],
+  ['controls', 'smallFishMore', '小さい魚を多めに', 'range', [0, 1.5, 0.05], SIM],
+  ['controls', 'flock.sameSpecies', '同じ種類で固まる', 'range', [1, 8, 0.1], SIM],
+  ['controls', 'seed', 'シード（並びを変える）', 'number', null, SIM],
+  ['lightControls', 'light.sun.azimuth', '太陽の向き（0=順光 180=逆光）', 'range', [-180, 180, 1], LOOK],
+  ['lightControls', 'light.sun.elevation', '太陽の高さ (°)', 'range', [5, 90, 1], LOOK],
+  ['lightControls', 'light.sun.intensity', '太陽の強さ', 'range', [0, 6, 0.05], LOOK],
+  ['lightControls', 'light.hemi.intensity', 'まわりの明るさ', 'range', [0, 4, 0.05], LOOK],
+  ['lightControls', 'light.rim.intensity', '輪郭の光', 'range', [0, 4, 0.05], LOOK],
+  ['lightControls', 'shadow.enabled', '床に影を落とす', 'checkbox', null, LOOK],
+  ['lightControls', 'shadow.opacity', '影の濃さ', 'range', [0, 1, 0.05], LOOK],
+  ['renderControls', 'render.motionBlur', 'モーションブラー（サンプル数, 0=なし）', 'range', [0, 16, 1], 'none'],
+  ['renderControls', 'render.shutter', 'シャッター（0.5 = 180°）', 'range', [0.05, 1, 0.05], 'none'],
+  ['renderControls', 'render.softFins', 'ひれを半透明に', 'checkbox', null, SIM],
+  ['renderControls', 'render.previewScale', 'プレビューの解像度', 'range', [0.25, 1, 0.05], 'scale'],
+];
+
+function buildControls() {
+  for (const [parent, path, label, type, opt, kind, only] of CONTROLS) {
+    const host = $(parent);
+    let el;
+    const wrap = document.createElement('label');
+    if (only) wrap.dataset.only = only;
+    if (type === 'checkbox') {
+      wrap.className = 'check';
+      el = Object.assign(document.createElement('input'), { type: 'checkbox' });
+      wrap.append(el, ' ' + label);
+    } else {
+      wrap.className = 'row';
+      const out = document.createElement('output');
+      if (type === 'range') {
+        el = Object.assign(document.createElement('input'), { type: 'range', min: opt[0], max: opt[1], step: opt[2] });
+      } else if (type === 'select') {
+        el = document.createElement('select');
+        for (const [v, t] of opt) el.append(new Option(t, v));
+      } else {
+        el = Object.assign(document.createElement('input'), { type: 'number', step: 1, style: 'width:80px' });
+      }
+      wrap.append(label, type === 'range' ? out : el);
+      if (type === 'range') wrap.append(el);
+      el._out = out;
+    }
+    el.dataset.path = path;
+    el.dataset.kind = kind;
+    el.dataset.type = type;
+    el.addEventListener('input', () => onControl(el));
+    host.append(wrap);
+  }
+}
+
+function syncControls() {
+  for (const el of document.querySelectorAll('[data-path]')) {
+    const v = getPath(cfg, el.dataset.path);
+    if (el.dataset.type === 'checkbox') el.checked = !!v;
+    else el.value = v;
+    if (el._out) el._out.textContent = Number(v).toFixed(el.step && Number(el.step) < 1 ? 2 : 0);
+  }
+  for (const w of document.querySelectorAll('[data-only]')) w.classList.toggle('hide', w.dataset.only !== cfg.shape);
+}
+
+function onControl(el) {
+  const t = el.dataset.type;
+  const v = t === 'checkbox' ? el.checked : t === 'select' ? el.value : Number(el.value);
+  setPath(cfg, el.dataset.path, v);
+  syncControls();
+  store();
+  const kind = el.dataset.kind;
+  if (kind === SIM) scheduleSim();
+  else if (kind === LOOK) { view.applyConfig(cfg); redraw(); }
+  else if (kind === 'scale') { view.setScale(cfg.render.previewScale); redraw(); }
+}
+
+// ---------------------------------------------------------------------- 魚の種類
+function buildSpecies() {
+  const host = $('species');
+  host.textContent = '';
+  for (const f of available) {
+    const l = document.createElement('label');
+    const c = Object.assign(document.createElement('input'), { type: 'checkbox', value: f.id });
+    c.checked = !cfg.species || cfg.species.includes(f.id);
+    c.addEventListener('change', onSpecies);
+    l.append(c, f.ja);
+    host.append(l);
+  }
+  updateSpeciesCount();
+}
+function onSpecies() {
+  const ids = [...document.querySelectorAll('#species input:checked')].map((c) => c.value);
+  cfg.species = ids.length === available.length ? null : ids;
+  updateSpeciesCount();
+  store();
+  scheduleSim();
+}
+function updateSpeciesCount() {
+  $('speciesCount').textContent = cfg.species ? cfg.species.length : available.length;
+}
+$('speciesAll').onclick = () => { document.querySelectorAll('#species input').forEach((c) => (c.checked = true)); onSpecies(); };
+$('speciesNone').onclick = () => { document.querySelectorAll('#species input').forEach((c) => (c.checked = false)); onSpecies(); };
+
+// ---------------------------------------------------------------------- シミュレーションと描画
+let simTimer = null;
+function scheduleSim() {
+  clearTimeout(simTimer);
+  simTimer = setTimeout(runSim, 250);
+}
+function runSim() {
+  if (cfg.species && cfg.species.length === 0) { status('魚が 1 種類も選ばれていません', 'warn'); return; }
+  const t0 = performance.now();
+  try {
+    const sim = simulate(cfg, track, available.map((f) => f.id));
+    view.applyConfig(cfg);
+    view.setSim(sim);
+    redraw();
+    const extra = sim.path.kind === 'river' ? `、流れの長さ ±${sim.path.half.toFixed(1)}m` : '';
+    status(`魚 ${sim.n} 匹 · ${new Set(sim.fish.map((f) => f.id)).size} 種類${extra}（計算 ${Math.round(performance.now() - t0)}ms）`);
+  } catch (e) {
+    console.error(e);
+    status(e.message, 'err');
+  }
+}
+
+function setFrame(f) {
+  frame = Math.min(Math.max(Math.round(f), track.start), track.end);
+  $('frameSlider').value = frame;
+  $('frameLabel').textContent = `フレーム ${frame} / ${track.end}`;
+}
+function redraw() {
+  if (!view.sim) return;
+  view.showFrame(frame);
+}
+
+function setTrack(t) {
+  track = t;
+  view.setTrack(track);
+  view.setScale(cfg.render.previewScale);
+  $('stage').style.aspectRatio = `${track.width} / ${track.height}`;
+  $('stage').style.width = `min(100%, calc((100vh - 120px) * ${track.width / track.height}))`;
+  $('frameSlider').min = track.start;
+  $('frameSlider').max = track.end;
+  $('cameraInfo').textContent = track.isDemo
+    ? 'カメラ: デモ用（tracking_composite.py で書き出した JSON を開いてください）'
+    : `カメラ: ${track.width}×${track.height}, ${track.fps.toFixed(3)}fps, フレーム ${track.start}–${track.end}, 追跡点 ${track.points.length}`;
+  setFrame(track.start);
+  view.setHelpers({ grid: $('showGrid').checked, points: $('showPoints').checked });
+}
+
+$('frameSlider').addEventListener('input', (e) => {
+  setFrame(Number(e.target.value));
+  seekPlate();
+  redraw();
+});
+$('showGrid').onchange = $('showPoints').onchange = () => {
+  view.setHelpers({ grid: $('showGrid').checked, points: $('showPoints').checked });
+  redraw();
+};
+
+// ---------------------------------------------------------------------- 実写（プレビュー用）
+const plate = $('plate');
+function seekPlate() {
+  if (!plate.src || playing) return;
+  plate.currentTime = (frame - track.start + 0.5) / track.fps;
+}
+$('plateFile').onchange = (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  plate.src = URL.createObjectURL(f);
+  plate.addEventListener('loadeddata', seekPlate, { once: true });
+};
+$('plateOpacity').oninput = (e) => {
+  plate.style.opacity = e.target.value;
+  $('plateOpacityOut').textContent = Number(e.target.value).toFixed(2);
+};
+
+// ---------------------------------------------------------------------- 再生
+let clock = 0, last = 0;
+function loop(now) {
+  if (!playing) return;
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  let f;
+  if (plate.src && !plate.paused) {
+    f = track.start + Math.floor(plate.currentTime * track.fps);
+    if (plate.ended) f = track.end;
+  } else {
+    clock += dt;
+    f = frame + Math.floor(clock * track.fps);
+    clock -= Math.floor(clock * track.fps) / track.fps;
+  }
+  if (f > track.end) { f = track.start; if (plate.src) plate.currentTime = 0; }
+  if (f !== frame) { setFrame(f); redraw(); }
+  requestAnimationFrame(loop);
+}
+$('playBtn').onclick = () => {
+  playing = !playing;
+  $('playBtn').textContent = playing ? '❚❚ 停止' : '▶ 再生';
+  if (playing) {
+    if (frame >= track.end) setFrame(track.start);
+    if (plate.src) { plate.currentTime = (frame - track.start) / track.fps; plate.play(); }
+    last = performance.now();
+    clock = 0;
+    requestAnimationFrame(loop);
+  } else {
+    plate.pause();
+    seekPlate();
+  }
+};
+
+// ---------------------------------------------------------------------- 素材の読み込み
+$('cameraFile').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    setTrack(new CameraTrack(JSON.parse(await f.text())));
+    runSim();
+  } catch (err) {
+    status(`カメラ JSON を読めませんでした: ${err.message}`, 'err');
+  }
+};
+
+// ---------------------------------------------------------------------- 書き出し
+let exporting = false;
+$('exportBtn').onclick = async () => {
+  if (exporting) { exporting = false; return; }
+  if (!window.showDirectoryPicker) {
+    status('このブラウザはフォルダへの書き出しに対応していません。Chrome か Edge で開くか、render_headless.cjs を使ってください', 'err');
+    return;
+  }
+  let dir;
+  try { dir = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch { return; }
+  exporting = true;
+  playing = false;
+  $('playBtn').textContent = '▶ 再生';
+  $('exportBtn').textContent = '書き出しを止める';
+  const t0 = performance.now();
+  try {
+    for (let f = track.start; f <= track.end && exporting; f++) {
+      const blob = await view.exportFrame(f);
+      const fh = await dir.getFileHandle(`fish_${String(f).padStart(4, '0')}.png`, { create: true });
+      const w = await fh.createWritable();
+      await w.write(blob);
+      await w.close();
+      const done = f - track.start + 1;
+      const eta = ((performance.now() - t0) / done) * (track.count - done) / 1000;
+      status(`書き出し中 ${done} / ${track.count}（残り 約 ${Math.ceil(eta)} 秒）`);
+      setFrame(f);
+    }
+    status(exporting ? `書き出し完了: fish_${String(track.start).padStart(4, '0')}.png 〜 fish_${String(track.end).padStart(4, '0')}.png` : '書き出しを止めました');
+  } catch (err) {
+    console.error(err);
+    status(`書き出しに失敗しました: ${err.message}`, 'err');
+  } finally {
+    exporting = false;
+    $('exportBtn').textContent = 'PNG 連番を書き出す（フォルダを選ぶ）';
+    view.setScale(cfg.render.previewScale);
+    redraw();
+  }
+};
+
+// ---------------------------------------------------------------------- 設定の保存・読み込み
+$('saveSettings').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' }));
+  a.download = 'swarm-settings.json';
+  a.click();
+};
+$('loadSettings').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  cfg = deepMerge(CONFIG, JSON.parse(await f.text()));
+  store(); syncControls(); buildSpecies(); runSim();
+};
+$('resetSettings').onclick = () => {
+  cfg = deepMerge(CONFIG);
+  store(); syncControls(); buildSpecies(); runSim();
+};
+
+// ---------------------------------------------------------------------- 起動
+buildControls();
+syncControls();
+view.applyConfig(cfg);
+try {
+  const camUrl = params.get('camera');
+  setTrack(camUrl ? new CameraTrack(await (await fetch(camUrl)).json()) : CameraTrack.demo());
+  status('魚を読み込み中…');
+  available = await loadAvailableFish('./kit/');
+  buildSpecies();
+  runSim();
+} catch (e) {
+  console.error(e);
+  status(e.message, 'err');
+}
+
+// ヘッドレス書き出し（render_headless.cjs）用
+window.swarmApp = {
+  info: () => ({ start: track.start, end: track.end, width: track.width, height: track.height, fps: track.fps, fish: view.sim?.n ?? 0 }),
+  async exportFrame(f) {
+    const blob = await view.exportFrame(f);
+    return new Uint8Array(await blob.arrayBuffer()).toBase64?.() ?? await blobToBase64(blob);
+  },
+  error: () => ($('status').className === 'err' ? $('status').textContent : null),
+};
+async function blobToBase64(blob) {
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let s = '';
+  for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+window.swarmReady = true;
+</script>
+</body>
+</html>

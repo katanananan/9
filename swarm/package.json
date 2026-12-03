@@ -1,0 +1,13 @@
+{
+  "name": "fish-swarm",
+  "private": true,
+  "description": "実写に魚の大群を合成するための three.js ページ（ヘッドレス書き出し用に playwright を使う）",
+  "scripts": {
+    "setup": "python setup.py",
+    "serve": "python -m http.server 8000",
+    "render": "node render_headless.cjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.49.0"
+  }
+}

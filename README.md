@@ -151,11 +151,25 @@ blender -b --python tracking_composite.py -- footage.mp4 --percentage 50 --frame
 | `--object` | 合成するモデル（.glb .gltf .fbx .obj .blend） | サンプルのサル |
 | `--samples` | Cycles のサンプル数 | 64 |
 | `--out` / `--blend` | 出力する動画 / .blend のパス | `<footage>_comp.*` |
+| `--camera-json` | three.js 用カメラ（[魚の大群](swarm/README.md)で使う）の書き出し先 | `<footage>_camera.json` |
 | `--no-render` | レンダリングせず .blend だけ保存 | — |
 | `--percentage` / `--frame-end` | お試し用に解像度・フレーム数を減らす | 100 / 全部 |
 
 > Windows の場合は `blender` を `"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"` のように
 > フルパスで書きます。Mac は `/Applications/Blender.app/Contents/MacOS/Blender`。
+
+---
+
+## 魚の大群を合成する（three.js）
+
+[Fish Kit](https://cda-social.github.io/aquarium/models-gallery.html)（CC0）の魚 177 種類から、
+いろんな魚の大群を実写の空間に泳がせることができます。くわしくは **[swarm/README.md](swarm/README.md)**。
+
+```bash
+blender -b --python tracking_composite.py -- footage.mp4 --no-render   # → footage_camera.json
+python swarm/setup.py                                                  # three.js と魚をダウンロード
+cd swarm && python -m http.server 8000                                 # → Chrome で http://localhost:8000/
+```
 
 ---
 
@@ -238,3 +252,4 @@ blender -b --python tools/check_against_ground_truth.py -- test_plate/plate_comp
 | `tracking_composite.py` | 本体（アドオン兼コマンドラインスクリプト） |
 | `tools/make_test_plate.py` | 練習用の疑似実写フッテージを生成 |
 | `tools/check_against_ground_truth.py` | 正解データと比べて精度を検証 |
+| `swarm/` | 実写に魚の大群を合成する three.js ページ（[説明](swarm/README.md)） |

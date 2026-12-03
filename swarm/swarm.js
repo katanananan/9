@@ -1,0 +1,644 @@
+// swarm.js — トラッキングしたカメラで「いろんな魚の大群」を描き、透過 PNG 連番にする。
+// 魚のモデルと泳ぎは Fish Kit（CC0, https://cda-social.github.io/aquarium/）を使う。
+//
+//   CameraTrack   Blender から書き出したカメラ JSON（tracking_composite.py）を読む
+//   simulate()    群れ（ボイド）の動きを全フレームぶん先に計算する（毎回同じ結果になる）
+//   SwarmView     three.js で描画・プレビュー・書き出し
+
+import * as THREE from 'three';
+import { loadFish, createFish, FishActor, FISH } from './kit/fish-kit.js';
+
+const UP = new THREE.Vector3(0, 1, 0);
+const ORIGIN = new THREE.Vector3();
+
+// ---------------------------------------------------------------------------------------------
+// 小物
+// ---------------------------------------------------------------------------------------------
+
+export function mulberry32(seed) {
+  let a = (seed >>> 0) || 1;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function deepMerge(base, over) {
+  if (over === undefined) return structuredClone(base);
+  if (base === null || typeof base !== 'object' || Array.isArray(base)) return structuredClone(over);
+  const out = structuredClone(base);
+  for (const [k, v] of Object.entries(over ?? {})) {
+    out[k] = (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object')
+      ? deepMerge(base[k], v) : structuredClone(v);
+  }
+  return out;
+}
+
+function gauss(rng) {
+  const u = Math.max(rng(), 1e-9);
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng());
+}
+
+function inDisk(rng) {
+  const r = Math.sqrt(rng());
+  const a = 2 * Math.PI * rng();
+  return [r * Math.cos(a), r * Math.sin(a)];
+}
+
+// ---------------------------------------------------------------------------------------------
+// カメラ
+// ---------------------------------------------------------------------------------------------
+
+export class CameraTrack {
+  constructor(json) {
+    if (json.format !== 'trackcomp-camera') throw new Error('tracking_composite.py で書き出したカメラ JSON ではありません');
+    this.fps = json.fps;
+    this.start = json.frame_start;
+    this.end = json.frame_end;
+    [this.width, this.height] = json.resolution;
+    this.shift = json.shift ?? [0, 0];
+    this.near = json.near ?? 0.01;
+    this.far = json.far ?? 1000;
+    this.plate = json.plate ?? null;
+    this.points = json.points ?? [];
+    this.isDemo = !!json.demo;
+    this.frames = new Map(json.frames.map((f) => [f.frame, {
+      position: new THREE.Vector3(...f.position),
+      quaternion: new THREE.Quaternion(...f.quaternion),
+      fov: f.fov,
+    }]));
+  }
+
+  // カメラ JSON がないとき用: 床の原点を見ながら横に移動するカメラ
+  static demo({ width = 1920, height = 1080, fps = 24, seconds = 6 } = {}) {
+    const frames = [];
+    const cam = new THREE.PerspectiveCamera();
+    const n = Math.round(fps * seconds);
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      cam.position.set(-1.6 + 3.2 * t, 1.5, 4.6);
+      cam.lookAt(0.3 * t - 0.15, 0.9, 0);
+      frames.push({ frame: i + 1, position: cam.position.toArray(), quaternion: cam.quaternion.toArray(), fov: 37 });
+    }
+    return new CameraTrack({
+      format: 'trackcomp-camera', demo: true, fps, frame_start: 1, frame_end: n,
+      resolution: [width, height], frames,
+    });
+  }
+
+  get count() { return this.end - this.start + 1; }
+
+  // 小数フレームも OK（モーションブラー用に補間する）
+  sample(frame, out = {}) {
+    const f = Math.min(Math.max(frame, this.start), this.end);
+    const a = this.frames.get(Math.floor(f));
+    const b = this.frames.get(Math.min(Math.floor(f) + 1, this.end)) ?? a;
+    const t = f - Math.floor(f);
+    out.position = (out.position ?? new THREE.Vector3()).lerpVectors(a.position, b.position, t);
+    out.quaternion = (out.quaternion ?? new THREE.Quaternion()).slerpQuaternions(a.quaternion, b.quaternion, t);
+    out.fov = a.fov + (b.fov - a.fov) * t;
+    return out;
+  }
+
+  apply(camera, frame, scale = 1) {
+    const s = this.sample(frame, this._tmp ?? (this._tmp = {}));
+    camera.position.copy(s.position);
+    camera.quaternion.copy(s.quaternion);
+    camera.fov = s.fov;
+    camera.aspect = this.width / this.height;
+    camera.near = this.near;
+    camera.far = this.far;
+    const [sx, sy] = this.shift;
+    if (sx || sy) {
+      const w = this.width * scale;
+      const h = this.height * scale;
+      const big = Math.max(w, h);
+      camera.setViewOffset(w, h, sx * big, -sy * big, w, h);
+    } else {
+      camera.clearViewOffset();
+    }
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 群れの流れ（川・渦）
+// ---------------------------------------------------------------------------------------------
+
+const DIRS = { right: [1, 0, 0], left: [-1, 0, 0], toward: [0, 0, 1], away: [0, 0, -1] };
+
+function makeRiver(cfg, track) {
+  const r = cfg.river;
+  const dir = new THREE.Vector3(...(DIRS[r.direction] ?? DIRS.right)).normalize();
+  const side = new THREE.Vector3().crossVectors(dir, UP).normalize();
+  const center = new THREE.Vector3(r.center[0], r.center[1] + r.height, r.center[2]);
+  let half = r.halfLength;
+  if (half === 'auto' || !(half > 0)) half = autoRiverHalf(track, center, dir, Math.max(r.width, r.thickness));
+  const tmp = new THREE.Vector3();
+  return {
+    kind: 'river', center, dir, half,
+    extent: half,
+    spawn(rng, out) {
+      const [u, v] = inDisk(rng);
+      return out.copy(center).addScaledVector(dir, (rng() * 2 - 1) * half)
+        .addScaledVector(side, u * r.width).addScaledVector(UP, v * r.thickness);
+    },
+    // p での「流れたい向き」を out に入れる
+    guide(p, out) {
+      tmp.subVectors(p, center);
+      const h = tmp.dot(side) / r.width;
+      const vv = tmp.dot(UP) / r.thickness;
+      const e = Math.hypot(h, vv);
+      const k = Math.max(0, e - 0.55) * 2.0;
+      return out.copy(dir).addScaledVector(side, -h / Math.max(e, 1e-6) * k).addScaledVector(UP, -vv / Math.max(e, 1e-6) * k);
+    },
+    // 下流の端まで行ったら上流へ戻す（画面の外なので見えない）。戻したら true
+    wrap(p) {
+      const s = tmp.subVectors(p, center).dot(dir);
+      if (s > half) { p.addScaledVector(dir, -2 * half); return true; }
+      if (s < -half - 1) { p.addScaledVector(dir, 2 * half); return true; }
+      return false;
+    },
+  };
+}
+
+// 流れの中心線のうち、どこかのフレームで画面に映る範囲を調べる
+function autoRiverHalf(track, center, dir, radius) {
+  const cam = new THREE.PerspectiveCamera();
+  const p = new THREE.Vector3();
+  let maxS = 0;
+  const step = Math.max(1, Math.floor(track.count / 24));
+  for (let f = track.start; f <= track.end; f += step) {
+    track.apply(cam, f);
+    for (let s = -60; s <= 60; s += 0.25) {
+      p.copy(center).addScaledVector(dir, s).project(cam);
+      if (p.z < 1 && Math.abs(p.x) < 1.25 && Math.abs(p.y) < 1.4) maxS = Math.max(maxS, Math.abs(s));
+    }
+  }
+  return (maxS > 0 ? maxS : 8) + radius + 1.5;
+}
+
+function makeVortex(cfg) {
+  const v = cfg.vortex;
+  const c = new THREE.Vector3(...v.center);
+  const sign = v.clockwise ? -1 : 1;
+  const tmp = new THREE.Vector3();
+  const tan = new THREE.Vector3();
+  return {
+    kind: 'vortex', center: new THREE.Vector3(c.x, (v.heightMin + v.heightMax) / 2, c.z),
+    extent: v.radius + v.ringWidth + 1,
+    spawn(rng, out) {
+      const a = rng() * Math.PI * 2;
+      const rad = v.radius + (rng() * 2 - 1) * v.ringWidth;
+      return out.set(c.x + Math.cos(a) * rad, v.heightMin + rng() * (v.heightMax - v.heightMin), c.z + Math.sin(a) * rad);
+    },
+    guide(p, out) {
+      tmp.set(p.x - c.x, 0, p.z - c.z);
+      const d = Math.max(tmp.length(), 1e-6);
+      tan.set(tmp.z, 0, -tmp.x).multiplyScalar(sign / d);         // 円周の向き
+      const radial = (v.radius - d) / v.ringWidth;                 // 帯の中心へ
+      let vert = 0;
+      if (p.y < v.heightMin) vert = (v.heightMin - p.y) * 2;
+      if (p.y > v.heightMax) vert = (v.heightMax - p.y) * 2;
+      return out.copy(tan).addScaledVector(tmp, radial * 0.5 / d).addScaledVector(UP, vert);
+    },
+    wrap() { return false; },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// 群れのシミュレーション（ボイド）
+// ---------------------------------------------------------------------------------------------
+
+function fishInfo(id) {
+  return FISH.find((f) => f.id === id);
+}
+
+function pickSpecies(cfg, available, rng) {
+  const ids = (cfg.species ?? available).filter((id) => available.includes(id) && fishInfo(id));
+  if (!ids.length) throw new Error('使える魚がありません。swarm/setup.py で魚をダウンロードしてください');
+  const w = ids.map((id) => Math.pow(fishInfo(id).typicalCm, -cfg.smallFishMore));
+  const sum = w.reduce((a, b) => a + b, 0);
+  const exact = w.map((x) => (x / sum) * cfg.count);
+  const counts = exact.map(Math.floor);
+  const order = exact.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0; counts.reduce((a, b) => a + b, 0) < cfg.count; k++) counts[order[k % order.length][1]]++;
+  const list = [];
+  ids.forEach((id, i) => { for (let k = 0; k < counts[i]; k++) list.push(id); });
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+function displayLengthCm(id, cfg, rng) {
+  const real = fishInfo(id).typicalCm;
+  const { minCm, maxCm, scale, jitter } = cfg.size;
+  const t = THREE.MathUtils.clamp((Math.log(real) - Math.log(2)) / (Math.log(200) - Math.log(2)), 0, 1);
+  const cm = Math.exp(Math.log(minCm) + t * (Math.log(maxCm) - Math.log(minCm)));
+  return cm * scale * (1 + gauss(rng) * jitter);
+}
+
+function speedMultiplier(keys, frame) {
+  if (!keys?.length) return 1;
+  if (frame <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    if (frame <= keys[i][0]) {
+      const [f0, m0] = keys[i - 1];
+      const [f1, m1] = keys[i];
+      return m0 + ((frame - f0) / Math.max(f1 - f0, 1e-6)) * (m1 - m0);
+    }
+  }
+  return keys[keys.length - 1][1];
+}
+
+/**
+ * 群れの動きを計算する。結果は「フレーム start-1 〜 end」の各魚の位置・向き・速さ・曲がり具合。
+ */
+export function simulate(cfg, track, available) {
+  const rng = mulberry32(cfg.seed * 7919 + 13);
+  const species = pickSpecies(cfg, available, rng);
+  const n = species.length;
+  const fish = species.map((id) => ({ id, lengthCm: displayLengthCm(id, cfg, rng), rand: rng() }));
+  const path = cfg.shape === 'vortex' ? makeVortex(cfg) : makeRiver(cfg, track);
+
+  const F = track.count + 1;                       // start-1 .. end
+  const pos = new Float32Array(F * n * 3);
+  const quat = new Float32Array(F * n * 4);
+  const spd = new Float32Array(F * n);
+  const turn = new Float32Array(F * n);
+  const jump = new Uint8Array(F * n);
+
+  const P = Array.from({ length: n }, () => new THREE.Vector3());
+  const D = Array.from({ length: n }, () => new THREE.Vector3());
+  const ND = Array.from({ length: n }, () => new THREE.Vector3());
+  const yawRate = new Float32Array(n);
+  const jumped = new Uint8Array(n);
+  const len = fish.map((f) => f.lengthCm / 100);
+  const maxTurn = fish.map((f, i) => THREE.MathUtils.degToRad(cfg.flock.maxTurnDeg) * THREE.MathUtils.clamp(0.25 / len[i], 0.6, 2.2));
+  const g = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    path.spawn(rng, P[i]);
+    path.guide(P[i], g);
+    D[i].copy(g).normalize();
+  }
+
+  const fl = cfg.flock;
+  const R = fl.neighborRadius;
+  const maxPitch = Math.sin(THREE.MathUtils.degToRad(fl.maxPitchDeg));
+  const sub = 2;
+  const dt = 1 / track.fps / sub;
+  const camPos = new THREE.Vector3();
+  const sep = new THREE.Vector3(), ali = new THREE.Vector3(), coh = new THREE.Vector3();
+  const want = new THREE.Vector3(), tmp = new THREE.Vector3(), axis = new THREE.Vector3();
+  const grid = new Map();
+  const key = (x, y, z) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512);
+
+  function step(frameTime) {
+    camPos.copy(track.sample(frameTime).position);
+    const speed = cfg.speed * speedMultiplier(cfg.speedKeys, frameTime);
+    grid.clear();
+    for (let i = 0; i < n; i++) {
+      const k = key(Math.floor(P[i].x / R), Math.floor(P[i].y / R), Math.floor(P[i].z / R));
+      let cell = grid.get(k);
+      if (!cell) grid.set(k, (cell = []));
+      cell.push(i);
+    }
+    for (let i = 0; i < n; i++) {
+      const p = P[i];
+      sep.set(0, 0, 0); ali.set(0, 0, 0); coh.set(0, 0, 0);
+      let wsum = 0;
+      const cx = Math.floor(p.x / R), cy = Math.floor(p.y / R), cz = Math.floor(p.z / R);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+        const cell = grid.get(key(cx + dx, cy + dy, cz + dz));
+        if (!cell) continue;
+        for (const j of cell) {
+          if (j === i) continue;
+          tmp.subVectors(p, P[j]);
+          const d = tmp.length();
+          if (d >= R || d < 1e-6) continue;
+          const sepR = 0.6 * (len[i] + len[j]) + 0.04;
+          if (d < sepR) sep.addScaledVector(tmp, (1 - d / sepR) / d);
+          const w = fish[i].id === fish[j].id ? fl.sameSpecies : 1;
+          ali.addScaledVector(D[j], w);
+          coh.addScaledVector(P[j], w);
+          wsum += w;
+        }
+      }
+      path.guide(p, want).multiplyScalar(fl.path);
+      want.addScaledVector(sep, fl.separation);
+      if (wsum > 0) {
+        want.addScaledVector(ali.multiplyScalar(1 / wsum), fl.alignment);
+        coh.multiplyScalar(1 / wsum).sub(p);
+        want.addScaledVector(coh, fl.cohesion / Math.max(coh.length(), R * 0.5));
+      }
+      // カメラと床をよける
+      tmp.subVectors(p, camPos);
+      const dc = tmp.length();
+      if (dc < fl.avoidCamera * 1.5) want.addScaledVector(tmp, 3 * (1 - dc / (fl.avoidCamera * 1.5)) / Math.max(dc, 1e-3));
+      const floorY = fl.minHeight + len[i] * 0.3;
+      if (p.y < floorY + 0.2) want.y += 2 * (floorY + 0.2 - p.y) / 0.2;
+
+      // 向きを、曲がれる角度の範囲でゆっくり変える
+      if (want.lengthSq() < 1e-9) want.copy(D[i]);
+      want.normalize();
+      want.y = THREE.MathUtils.clamp(want.y, -maxPitch, maxPitch);
+      want.normalize();
+      const ang = D[i].angleTo(want);
+      const lim = maxTurn[i] * dt;
+      if (ang > lim) {
+        axis.crossVectors(D[i], want);
+        if (axis.lengthSq() < 1e-12) axis.copy(UP);
+        ND[i].copy(D[i]).applyAxisAngle(axis.normalize(), lim);
+      } else {
+        ND[i].copy(want);
+      }
+      // 水平の曲がり具合（左がプラス）→ Fish Kit の turnRate
+      const raw = Math.atan2(D[i].z * ND[i].x - D[i].x * ND[i].z, D[i].x * ND[i].x + D[i].z * ND[i].z) / dt;
+      yawRate[i] += (raw - yawRate[i]) * 0.25;
+    }
+    for (let i = 0; i < n; i++) {
+      D[i].copy(ND[i]);
+      const v = speed * (0.9 + 0.2 * fish[i].rand);
+      P[i].addScaledVector(D[i], v * dt);
+      if (path.wrap(P[i])) jumped[i] = 1;
+    }
+  }
+
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  function record(fi, frameTime) {
+    const speed = cfg.speed * speedMultiplier(cfg.speedKeys, frameTime);
+    for (let i = 0; i < n; i++) {
+      pos.set([P[i].x, P[i].y, P[i].z], (fi * n + i) * 3);
+      q.setFromRotationMatrix(m.lookAt(D[i], ORIGIN, UP));
+      quat.set([q.x, q.y, q.z, q.w], (fi * n + i) * 4);
+      spd[fi * n + i] = speed * (0.9 + 0.2 * fish[i].rand);
+      turn[fi * n + i] = yawRate[i];
+      jump[fi * n + i] = jumped[i];
+      jumped[i] = 0;
+    }
+  }
+
+  const pre = Math.round(cfg.preroll * track.fps * sub);
+  for (let k = 0; k < pre; k++) step(track.start);
+  jumped.fill(0);
+  record(0, track.start - 1);
+  for (let f = track.start; f <= track.end; f++) {
+    for (let k = 0; k < sub; k++) step(f - 1 + (k + 1) / sub);
+    record(f - track.start + 1, f);
+  }
+  return { fish, path, n, start: track.start - 1, frames: F, pos, quat, spd, turn, jump };
+}
+
+// ---------------------------------------------------------------------------------------------
+// 描画
+// ---------------------------------------------------------------------------------------------
+
+export class SwarmView {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(1);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.01, 1000);
+
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+    this.sun = new THREE.DirectionalLight(0xffffff, 1);
+    this.rim = new THREE.DirectionalLight(0xffffff, 1);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.rim);
+
+    this.shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2),
+      new THREE.ShadowMaterial({ opacity: 0.3 }));
+    this.shadowFloor.receiveShadow = true;
+    this.scene.add(this.shadowFloor);
+
+    this.helpers = new THREE.Group();          // プレビューだけに出す（書き出しでは消す）
+    this.grid = new THREE.GridHelper(20, 40, 0x66ccff, 0x2a6a88);
+    this.grid.material.transparent = true;
+    this.grid.material.opacity = 0.5;
+    this.helpers.add(this.grid);
+    this.scene.add(this.helpers);
+
+    this.fishGroup = new THREE.Group();
+    this.scene.add(this.fishGroup);
+    this.actors = [];
+    this.rngs = [];
+    this.frame = null;
+    this.scale = 1;
+  }
+
+  setTrack(track) {
+    this.track = track;
+    if (this.points) { this.helpers.remove(this.points); this.points.geometry.dispose(); }
+    this.points = null;
+    if (track.points.length) {
+      const geo = new THREE.BufferGeometry().setAttribute('position',
+        new THREE.Float32BufferAttribute(track.points.flat(), 3));
+      this.points = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffdd33, size: 5, sizeAttenuation: false }));
+      this.helpers.add(this.points);
+    }
+    this.setScale(this.scale);
+  }
+
+  setScale(scale) {
+    this.scale = scale;
+    if (!this.track) return;
+    this.renderer.setSize(Math.round(this.track.width * scale), Math.round(this.track.height * scale), false);
+  }
+
+  setHelpers({ grid, points }) {
+    this.grid.visible = !!grid;
+    if (this.points) this.points.visible = !!points;
+  }
+
+  applyConfig(cfg) {
+    this.cfg = cfg;
+    const L = cfg.light;
+    const az = THREE.MathUtils.degToRad(L.sun.azimuth);
+    const el = THREE.MathUtils.degToRad(L.sun.elevation);
+    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    this.sun.color.set(L.sun.color);
+    this.sun.intensity = L.sun.intensity;
+    this.rim.color.set(L.rim.color);
+    this.rim.intensity = L.rim.intensity;
+    this.rim.position.copy(dir).multiplyScalar(-10).setY(6);
+    this.hemi.color.set(L.hemi.sky);
+    this.hemi.groundColor.set(L.hemi.ground);
+    this.hemi.intensity = L.hemi.intensity;
+
+    const sh = cfg.shadow;
+    this.renderer.shadowMap.enabled = sh.enabled;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.shadowFloor.visible = sh.enabled;
+    this.shadowFloor.material.opacity = sh.opacity;
+    this.sun.castShadow = sh.enabled;
+    const center = this.sim?.path.center ?? new THREE.Vector3();
+    const ext = Math.min(this.sim?.path.extent ?? 6, 15) + 2;
+    this.sun.target.position.set(center.x, 0, center.z);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 20);
+    const sc = this.sun.shadow.camera;
+    sc.left = sc.bottom = -ext;
+    sc.right = sc.top = ext;
+    sc.near = 0.5;
+    sc.far = 60;
+    sc.updateProjectionMatrix();
+    this.sun.shadow.mapSize.set(sh.mapSize, sh.mapSize);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.sun.shadow.bias = -0.0005;
+    this.actors.forEach((a) => a.object.traverse((o) => { if (o.isMesh) o.castShadow = sh.enabled; }));
+  }
+
+  // シミュレーション結果から魚を作り直す
+  setSim(sim) {
+    this.sim = sim;
+    this.reset();
+    this.applyConfig(this.cfg);
+  }
+
+  reset() {
+    for (const a of this.actors) { this.fishGroup.remove(a.object); a.dispose?.(); }
+    const sim = this.sim;
+    const saved = Math.random;
+    FishActor.softFins = this.cfg.render.softFins;
+    this.rngs = sim.fish.map((f, i) => mulberry32(this.cfg.seed * 1000003 + i * 7907 + 1));
+    try {
+      this.actors = sim.fish.map((f, i) => {
+        Math.random = this.rngs[i];
+        const a = createFish(f.id, f.lengthCm);
+        a.drive = { speed: 0, turnRate: 0 };
+        a.object.traverse((o) => { if (o.isMesh) o.castShadow = this.cfg.shadow.enabled; });
+        this.fishGroup.add(a.object);
+        return a;
+      });
+    } finally {
+      Math.random = saved;
+    }
+    // ウォームアップ（尾の振りなどをばらけさせる）
+    this.frame = sim.start;
+    this.pose(sim.start);
+    for (let k = 0; k < 24; k++) this.updateActors(1 / 24);
+  }
+
+  // フレーム（小数可）の位置・向きを魚に入れる
+  pose(frame) {
+    const sim = this.sim;
+    const n = sim.n;
+    const fa = THREE.MathUtils.clamp(Math.floor(frame) - sim.start, 0, sim.frames - 1);
+    const fb = Math.min(fa + 1, sim.frames - 1);
+    const t = THREE.MathUtils.clamp(frame - Math.floor(frame), 0, 1);
+    const qa = this._qa ?? (this._qa = new THREE.Quaternion());
+    const qb = this._qb ?? (this._qb = new THREE.Quaternion());
+    for (let i = 0; i < n; i++) {
+      const a = this.actors[i];
+      const ia = fa * n + i, ib = fb * n + i;
+      const tt = sim.jump[ib] ? (t < 0.5 ? 0 : 1) : t;            // ループで飛んだときは補間しない
+      a.object.position.set(
+        sim.pos[ia * 3] + (sim.pos[ib * 3] - sim.pos[ia * 3]) * tt,
+        sim.pos[ia * 3 + 1] + (sim.pos[ib * 3 + 1] - sim.pos[ia * 3 + 1]) * tt,
+        sim.pos[ia * 3 + 2] + (sim.pos[ib * 3 + 2] - sim.pos[ia * 3 + 2]) * tt);
+      qa.fromArray(sim.quat, ia * 4);
+      qb.fromArray(sim.quat, ib * 4);
+      a.object.quaternion.slerpQuaternions(qa, qb, tt);
+      a.drive.speed = sim.spd[ia] + (sim.spd[ib] - sim.spd[ia]) * tt;
+      a.drive.turnRate = sim.turn[ia] + (sim.turn[ib] - sim.turn[ia]) * tt;
+    }
+  }
+
+  updateActors(dt) {
+    const saved = Math.random;
+    try {
+      for (let i = 0; i < this.actors.length; i++) {
+        Math.random = this.rngs[i];
+        this.actors[i].update(dt);
+      }
+    } finally {
+      Math.random = saved;
+    }
+  }
+
+  // 魚の状態をフレーム frame まで進める（戻るときは最初からやり直す）
+  stepTo(frame) {
+    if (this.frame === null || frame < this.frame) this.reset();
+    const dt = 1 / this.track.fps;
+    while (this.frame < frame) {
+      this.frame++;
+      this.pose(this.frame);
+      this.updateActors(dt);
+    }
+  }
+
+  render(frame) {
+    this.track.apply(this.camera, frame, this.scale);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  showFrame(frame) {
+    this.stepTo(frame);
+    this.render(frame);
+  }
+
+  // 書き出し用: フルサイズ・補助線なし・モーションブラー付きで 1 フレーム描いて PNG の Blob を返す
+  async exportFrame(frame) {
+    const samples = Math.max(0, Math.round(this.cfg.render.motionBlur));
+    const shutter = THREE.MathUtils.clamp(this.cfg.render.shutter, 0.01, 1);
+    const helpersVisible = this.helpers.visible;
+    this.helpers.visible = false;
+    if (this.scale !== 1) this.setScale(1);
+    try {
+      if (samples < 2) {
+        this.showFrame(frame);
+        return await canvasToBlob(this.canvas);
+      }
+      // フレーム frame-shutter 〜 frame の間を samples 回に分けて描き、平均する
+      this.stepTo(frame - 1);
+      const acc = this._acc ?? (this._acc = document.createElement('canvas'));
+      acc.width = this.canvas.width;
+      acc.height = this.canvas.height;
+      const ctx = acc.getContext('2d');
+      ctx.clearRect(0, 0, acc.width, acc.height);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 1 / samples;
+      const fdt = 1 / this.track.fps;
+      let prev = frame - 1;
+      for (let k = 0; k < samples; k++) {
+        const t = frame - shutter + shutter * (k + 1) / samples;
+        this.pose(t);
+        this.updateActors((t - prev) * fdt);
+        prev = t;
+        this.render(t);
+        ctx.drawImage(this.canvas, 0, 0);
+      }
+      this.frame = frame;
+      return await canvasToBlob(acc);
+    } finally {
+      this.helpers.visible = helpersVisible;
+    }
+  }
+}
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG にできませんでした'))), 'image/png'));
+}
+
+// ---------------------------------------------------------------------------------------------
+// 魚の読み込み
+// ---------------------------------------------------------------------------------------------
+
+export async function loadAvailableFish(base = './kit/') {
+  const res = await fetch(`${base}available.json`);
+  if (!res.ok) throw new Error('kit/available.json がありません。先に python swarm/setup.py を実行してください');
+  const list = await res.json();
+  const ids = list.map((f) => f.id);
+  await loadFish(`${base}fish/`, ids);
+  return list;
+}

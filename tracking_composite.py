@@ -764,6 +764,89 @@ def build_composite_scene(scene, clip, camera_height=1.5, object_path=None,
     log("合成シーンを作成しました")
 
 
+# ----------------------------------------------------------------------------
+# 6. three.js 用のカメラ書き出し
+# ----------------------------------------------------------------------------
+
+# Blender（Z が上）→ three.js（Y が上）: (x, y, z) → (x, z, -y)
+_TO_Y_UP = Matrix(((1, 0, 0), (0, 0, 1), (0, -1, 0)))
+
+
+def _y_up(v):
+    return [round(c, 6) for c in (_TO_Y_UP @ Vector(v))]
+
+
+def export_threejs_camera(scene, filepath, camera=None):
+    """ソルブしたカメラの動きを three.js 用の JSON に書き出す（swarm/ の魚の群れで使う）。
+
+    座標は three.js 流（Y が上, メートル）。床は y=0、CG を置く原点は (0, 0, 0)。
+    """
+    import json
+
+    cam = camera or scene.camera
+    if cam is None:
+        raise RuntimeError("カメラがありません。先に「合成シーンを作成」をしてください")
+    q_conv = _TO_Y_UP.to_quaternion()
+    res_x = scene.render.resolution_x
+    res_y = scene.render.resolution_y
+    data = cam.data
+    fit = data.sensor_fit
+    if fit == "AUTO":
+        fit = "HORIZONTAL" if res_x >= res_y else "VERTICAL_BY_WIDTH"
+    if fit == "VERTICAL":
+        vfov = 2 * math.atan(data.sensor_height / (2 * data.lens))
+    elif fit == "VERTICAL_BY_WIDTH":      # AUTO の縦長: センサー幅が縦に効く
+        vfov = 2 * math.atan(data.sensor_width / (2 * data.lens))
+    else:
+        hfov = 2 * math.atan(data.sensor_width / (2 * data.lens))
+        vfov = 2 * math.atan(math.tan(hfov / 2) * res_y / res_x)
+
+    frames = []
+    current = scene.frame_current
+    for f in range(scene.frame_start, scene.frame_end + 1):
+        scene.frame_set(f)
+        loc, rot, _scale = cam.matrix_world.decompose()
+        q = q_conv @ rot
+        frames.append({
+            "frame": f,
+            "position": _y_up(loc),
+            "quaternion": [round(q.x, 7), round(q.y, 7), round(q.z, 7), round(q.w, 7)],
+            "fov": round(math.degrees(vfov), 5),
+        })
+    scene.frame_set(current)
+
+    points = []
+    clip = scene.active_clip
+    solver = next((c for c in cam.constraints if c.type == "CAMERA_SOLVER"), None)
+    if clip is not None and solver is not None:
+        basis = cam.matrix_basis          # 再構成空間 → ワールド（床合わせの行列）
+        for t in _tracks(clip):
+            if t.has_bundle:
+                points.append(_y_up(basis @ Vector(t.bundle)))
+
+    out = {
+        "format": "trackcomp-camera",
+        "version": 1,
+        "units": "meters",
+        "up": "+Y",
+        "fps": scene.render.fps / scene.render.fps_base,
+        "frame_start": scene.frame_start,
+        "frame_end": scene.frame_end,
+        "resolution": [res_x, res_y],
+        "shift": [round(data.shift_x, 6), round(data.shift_y, 6)],
+        "near": max(0.01, data.clip_start),
+        "far": data.clip_end,
+        "plate": os.path.basename(bpy.path.abspath(clip.filepath)) if clip else None,
+        "frames": frames,
+        "points": points,
+    }
+    filepath = os.path.abspath(bpy.path.abspath(filepath))
+    with open(filepath, "w", encoding="utf-8") as fh:
+        json.dump(out, fh, ensure_ascii=False)
+    log(f"three.js 用カメラを書き出しました: {filepath}（{len(frames)} フレーム, 追跡点 {len(points)} 個）")
+    return filepath
+
+
 def run_all(scene, clip, focal_mm=None, sensor_mm=None, refine_focal=None, tripod=False,
             min_tracks=30, camera_height=1.5, object_path=None, samples=64, output_path=None):
     setup_scene_from_clip(scene, clip)
@@ -876,6 +959,34 @@ class TRACKCOMP_OT_build(_ClipOperator, bpy.types.Operator):
         return "合成シーンを作成しました。3D ビューポートでカメラ視点 (テンキー0) を確認してください"
 
 
+class TRACKCOMP_OT_export_threejs(bpy.types.Operator):
+    bl_idname = "trackcomp.export_threejs"
+    bl_label = "three.js 用カメラを書き出し"
+    bl_description = "ソルブしたカメラの動きを JSON に書き出す（swarm/ の魚の群れ用）"
+
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH", default="camera.json")
+    filter_glob: bpy.props.StringProperty(default="*.json", options={"HIDDEN"})
+
+    @classmethod
+    def poll(cls, context):
+        return context.scene.camera is not None
+
+    def invoke(self, context, event):
+        stem = bpy.path.display_name_sans_ext(bpy.data.filepath) if bpy.data.filepath else "camera"
+        self.filepath = bpy.path.abspath(f"//{stem}_camera.json") if bpy.data.filepath else "camera.json"
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        try:
+            path = export_threejs_camera(context.scene, self.filepath)
+        except Exception as e:  # noqa: BLE001
+            self.report({"ERROR"}, str(e))
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"書き出しました: {path}")
+        return {"FINISHED"}
+
+
 class TRACKCOMP_OT_run_all(_ClipOperator, bpy.types.Operator):
     bl_idname = "trackcomp.run_all"
     bl_label = "全部まとめて実行"
@@ -937,6 +1048,7 @@ class TRACKCOMP_PT_panel(bpy.types.Panel):
         box.prop(props, "object_path")
         box.prop(props, "samples")
         box.operator(TRACKCOMP_OT_build.bl_idname, icon="SCENE")
+        box.operator(TRACKCOMP_OT_export_threejs.bl_idname, icon="EXPORT")
 
         layout.separator()
         layout.operator(TRACKCOMP_OT_run_all.bl_idname, icon="FF")
@@ -949,6 +1061,7 @@ classes = (
     TRACKCOMP_OT_auto_track,
     TRACKCOMP_OT_solve,
     TRACKCOMP_OT_build,
+    TRACKCOMP_OT_export_threejs,
     TRACKCOMP_OT_run_all,
     TRACKCOMP_PT_panel,
 )
@@ -985,6 +1098,7 @@ def _parse_cli(argv):
     p.add_argument("--samples", type=int, default=64, help="Cycles のサンプル数")
     p.add_argument("--out", help="書き出す動画 (.mp4)。既定: <footage>_comp.mp4")
     p.add_argument("--blend", help="保存する .blend。既定: <footage>_comp.blend")
+    p.add_argument("--camera-json", help="three.js 用カメラの書き出し先。既定: <footage>_camera.json")
     p.add_argument("--no-render", action="store_true", help=".blend を保存するだけでレンダリングしない")
     p.add_argument("--percentage", type=int, default=100, help="レンダー解像度 %%（お試し用に 50 など）")
     p.add_argument("--frame-end", type=int, help="ここまでのフレームだけレンダリング（お試し用）")
@@ -1013,6 +1127,7 @@ def main_cli(argv):
         scene.frame_end = min(scene.frame_end, args.frame_end)
     bpy.ops.wm.save_as_mainfile(filepath=blend)
     log(f".blend を保存: {blend}")
+    export_threejs_camera(scene, args.camera_json or stem + "_camera.json")
     if not args.no_render:
         log(f"レンダリング開始 → {out}")
         bpy.ops.render.render(animation=True)

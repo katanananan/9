@@ -1,0 +1,11 @@
+# swarm/setup.py がダウンロードするもの
+swarm/vendor/
+swarm/kit/
+swarm/node_modules/
+swarm/package-lock.json
+
+# 書き出し・作業ファイル
+*.blend1
+test_plate/
+fish_png/
+__pycache__/

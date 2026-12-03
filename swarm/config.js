@@ -1,0 +1,69 @@
+// 魚の大群の設定。ここを書き換えるか、ブラウザの画面で調整して「設定を保存」した JSON を使う。
+// 座標は three.js 流（Y が上、単位はメートル）。床は y=0。
+// 原点 (0, 0, 0) は、トラッキング合成ツールが自動で決めた「画面の中央やや下に映る床の点」。
+// +X が（真ん中のフレームで見て）画面の右、-Z が画面の奥。
+
+export const CONFIG = {
+  seed: 1,                 // 乱数の種。変えると群れの並びが変わる
+  count: 300,              // 魚の数
+
+  // 使う魚の ID（null なら setup.py でダウンロードした全種類）。ID は kit/available.json か README を参照
+  species: null,
+  // 小さい魚ほど数を多くする強さ（0 = どの種類も同じ数、1 = 大きさに反比例）
+  smallFishMore: 0.6,
+
+  // 大きさ: 実物の大きさ（数 cm〜2 m）を min〜max cm に圧縮する（大小の差は残る）
+  size: { minCm: 12, maxCm: 70, scale: 1.0, jitter: 0.12 },
+
+  // 群れの形: 'river'（川のように横切る流れ） / 'vortex'（渦・トルネード）
+  shape: 'river',
+  river: {
+    direction: 'right',    // 'right' | 'left' | 'toward'（手前へ） | 'away'（奥へ）
+    center: [0, 0, 0],     // 流れが通る位置（床の上の点）
+    height: 1.2,           // 流れの中心の高さ (m)
+    width: 1.2,            // 流れの太さ（横方向の半径 m）
+    thickness: 0.6,        // 流れの太さ（縦方向の半径 m）
+    halfLength: 'auto',    // 流れの長さの半分。'auto' = 画面に映る範囲 + 余白（画面外でループさせる）
+  },
+  vortex: {
+    center: [0, 0, 0],     // 渦の中心（床の上の点。人が立つ位置など）
+    radius: 1.4,           // 渦の半径 (m)
+    ringWidth: 0.5,        // 渦の帯の太さ (m)
+    heightMin: 0.4,        // 渦の下端 (m)
+    heightMax: 2.4,        // 渦の上端 (m)
+    clockwise: false,      // 上から見て時計回り
+  },
+
+  speed: 0.8,              // 泳ぐ速さ (m/s)
+  // 速さの変化（ビートに合わせるなど）: [[フレーム, 倍率], ...] の間を直線でつなぐ。空なら一定
+  speedKeys: [],
+  preroll: 4,              // 1 フレーム目より前に何秒ぶん泳がせておくか（群れが整ってから始まる）
+
+  flock: {
+    neighborRadius: 0.6,   // 仲間を見る距離 (m)
+    separation: 1.6,       // ぶつからない力
+    alignment: 0.9,        // 向きをそろえる力
+    cohesion: 0.5,         // 集まる力
+    sameSpecies: 2.5,      // 同じ種類どうしで固まる強さ（1 = 区別しない）
+    path: 1.0,             // 流れ（川・渦）に沿う力
+    maxTurnDeg: 110,       // 1 秒に曲がれる角度（小さい魚はもっと速く曲がる）
+    maxPitchDeg: 35,       // 上下の傾きの最大
+    avoidCamera: 0.7,      // カメラにこれ以上近づかない (m)
+    minHeight: 0.15,       // 床からこれ以上は下がらない (m)
+  },
+
+  light: {
+    // 太陽の向き: azimuth 0 = カメラ側から（順光）, 90 = 右から, 180 = 奥から（逆光）, -90 = 左から
+    sun: { azimuth: 35, elevation: 50, intensity: 1.9, color: '#fff7dc' },
+    rim: { intensity: 0.7, color: '#bfdcff' },
+    hemi: { sky: '#d6ebff', ground: '#565f6a', intensity: 1.1 },
+  },
+  shadow: { enabled: false, opacity: 0.3, mapSize: 2048 },
+
+  render: {
+    softFins: true,        // ひれを半透明に（false で軽くなる）
+    motionBlur: 5,         // 書き出し時のモーションブラーのサンプル数（0 = なし）
+    shutter: 0.5,          // シャッター開角（0.5 = 180°。実写に合わせる）
+    previewScale: 0.5,     // プレビューの解像度倍率（書き出しは常に 100%）
+  },
+};
