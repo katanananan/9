@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export const FORMS = ['fish', 'planet', 'bone', 'mask'];
 
@@ -293,10 +294,249 @@ function maskGeometry(type, rng) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 実写寄りの形（tools/make_forms.py で作った forms/ のテクスチャと形）
+// ---------------------------------------------------------------------------------------------
+
+let ASSETS = null;
+
+// 起動時に 1 回。forms/ がなければ（古いチェックアウトなど）、上の簡単な形のまま
+export async function loadFormAssets(base = './forms/') {
+  try {
+    const res = await fetch(`${base}forms.json`);
+    if (!res.ok) throw new Error(`${res.status}`);
+    const meta = await res.json();
+    const loader = new THREE.TextureLoader();
+    const tex = async (file, srgb, mime = 'image/jpeg') => {
+      if (!file) return null;
+      const t = await loader.loadAsync(base + file);
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = 8;
+      t.userData.mimeType = mime;          // glb に書き出すとき（Blender 用）も JPEG のまま
+      return t;
+    };
+    const pixels = async (file) => {
+      const blob = await (await fetch(base + file)).blob();
+      const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const c = document.createElement('canvas');
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bmp, 0, 0);
+      return { w: c.width, h: c.height, data: ctx.getImageData(0, 0, c.width, c.height).data };
+    };
+    const planets = await Promise.all(meta.planets.map(async (p) => ({
+      ...p,
+      tex: {
+        map: await tex(p.map, true), normal: await tex(p.normal, false), rough: await tex(p.roughnessMap, false),
+        emissive: await tex(p.emissive, true), clouds: await tex(p.clouds, false),
+        ring: p.ring ? await tex(p.ring.map, true, 'image/png') : null,
+      },
+    })));
+    const masks = await Promise.all(meta.masks.map(async (m) => ({
+      ...m,
+      tex: { map: await tex(m.map, true), normal: await tex(m.normal, false), orm: await tex(m.orm, false) },
+      geoData: await pixels(m.geo),
+    })));
+    ASSETS = { planets, masks };
+  } catch (e) {
+    console.warn('forms/ を読み込めませんでした（簡単な形を使います）:', e.message);
+    ASSETS = null;
+  }
+  return !!ASSETS;
+}
+
+// 夜側を暗くする（まわりの光を弱める）。宇宙に浮かぶ星らしく
+function darkSide(mat, k) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uAmbientK = { value: k };
+    const chunk = THREE.ShaderChunk.lights_fragment_begin.replace(
+      'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );',
+      'irradiance += uAmbientK * getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uAmbientK;')
+      .replace('#include <lights_fragment_begin>', chunk);
+  };
+  mat.customProgramCacheKey = () => `darkSide${k}`;
+  return mat;
+}
+
+// 太陽: ふちほど暗く赤くなる（周辺減光）
+function limbDark(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vMu;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvMu = max(dot(normalize(normalMatrix * normal), normalize(-mvPosition.xyz)), 0.0);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vMu;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(0.5, 0.22, 0.05), vec3(1.0), pow(vMu, 0.7));');
+  };
+  mat.customProgramCacheKey = () => 'limbDark';
+  return mat;
+}
+
+// 太陽のまわりの光（カメラを向く板）
+function glowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  // 板の半径の 0.45 が太陽のふち
+  r.addColorStop(0, 'rgba(255,230,180,1)');
+  r.addColorStop(0.43, 'rgba(255,200,120,0.9)');
+  r.addColorStop(0.47, 'rgba(255,170,80,0.5)');
+  r.addColorStop(0.58, 'rgba(255,140,60,0.2)');
+  r.addColorStop(0.78, 'rgba(255,110,40,0.06)');
+  r.addColorStop(1, 'rgba(255,100,30,0)');
+  g.fillStyle = r;
+  g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// 大気: ふちが光る（太陽の側ほど明るい）
+function atmosphereMaterial(color, sun) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(color) }, uSun: sun },
+    vertexShader: `varying vec3 vN; varying vec3 vW;
+      void main() { vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `uniform vec3 uColor; uniform vec3 uSun; varying vec3 vN; varying vec3 vW;
+      void main() { vec3 V = normalize(cameraPosition - vW); vec3 N = normalize(vN);
+        float rim = pow(1.0 - abs(dot(N, V)), 2.6);
+        float lit = smoothstep(-0.35, 0.6, dot(N, normalize(uSun)));
+        gl_FragColor = vec4(uColor * rim * lit * 1.3, 1.0); }`,
+    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.FrontSide,
+  });
+}
+
+// 仮面の形: 高さ（16bit）と縁までの距離から、穴のあいた曲面と、縁の厚みを作る
+function maskGeometryFromData(m, step) {
+  const { w: gw, h: gh, data } = m.geoData;
+  const [W, H] = m.size;
+  const [lo, hi] = m.height;
+  const range = m.sdfRange;
+  const hAt = (px, py) => {
+    const i = (Math.min(Math.max(py, 0), gh - 1) * gw + Math.min(Math.max(px, 0), gw - 1)) * 4;
+    return lo + ((data[i] * 256 + data[i + 1]) / 65535) * (hi - lo);
+  };
+  const sdAt = (px, py) => {
+    const i = (Math.min(Math.max(py, 0), gh - 1) * gw + Math.min(Math.max(px, 0), gw - 1)) * 4;
+    return (data[i + 2] / 255 - 0.5) * 2 * range;
+  };
+  const bil = (f, fx, fy) => {      // fx, fy: ピクセルの位置（小数）
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    return (f(x0, y0) * (1 - tx) + f(x0 + 1, y0) * tx) * (1 - ty) + (f(x0, y0 + 1) * (1 - tx) + f(x0 + 1, y0 + 1) * tx) * ty;
+  };
+  const toX = (fx) => ((fx + 0.5) / gw) * W - W / 2;
+  const toY = (fy) => 0.5 - (fy + 0.5) / gh;
+  const curve = (x, y) => -(1.4 * x * x + 0.3 * y * y);       // 顔に沿った丸み
+  const nx = Math.floor((gw - 1) / step) + 1, ny = Math.floor((gh - 1) / step) + 1;
+  const sd = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) sd[j * nx + i] = sdAt(i * step, j * step);
+  // 外側の点は、縁（距離 0）まで引き寄せる
+  const P = new Float32Array(nx * ny * 2);
+  const cellPx = step;
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      let fx = i * step, fy = j * step;
+      const d = sd[j * nx + i];
+      if (d > 0) {
+        const gx = (sdAt(fx + 1, fy) - sdAt(fx - 1, fy)) / 2, gy = (sdAt(fx, fy + 1) - sdAt(fx, fy - 1)) / 2;
+        const g2 = gx * gx + gy * gy;
+        if (g2 > 1e-12) {
+          const k = Math.min(d / g2, (cellPx * 1.5) / Math.sqrt(g2));
+          fx -= gx * k;
+          fy -= gy * k;
+        }
+      }
+      P[(j * nx + i) * 2] = fx;
+      P[(j * nx + i) * 2 + 1] = fy;
+    }
+  }
+  const pos = [], uv = [], idx = [];
+  const vid = new Int32Array(nx * ny).fill(-1);
+  const vert = (k) => {
+    if (vid[k] >= 0) return vid[k];
+    const fx = P[k * 2], fy = P[k * 2 + 1];
+    const x = toX(fx), y = toY(fy);
+    pos.push(x, y, curve(x, y) + bil(hAt, fx, fy));
+    uv.push((fx + 0.5) / gw, 1 - (fy + 0.5) / gh);
+    vid[k] = pos.length / 3 - 1;
+    return vid[k];
+  };
+  for (let j = 0; j < ny - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+      const n = (sd[a] < 0) + (sd[b] < 0) + (sd[c] < 0) + (sd[d] < 0);
+      if (n === 0) continue;
+      // 画像の下 = y が小さい。表（+Z）から見て反時計回り
+      if (n >= 3 || (sd[a] < 0 && sd[d] < 0) || (sd[b] < 0 && sd[c] < 0)) {
+        idx.push(vert(a), vert(c), vert(b), vert(b), vert(c), vert(d));
+      } else {
+        // 内側の点が 1〜2 個: その点を含む三角形だけ
+        if (sd[a] < 0 || sd[b] < 0 || sd[c] < 0) idx.push(vert(a), vert(c), vert(b));
+        if (sd[b] < 0 || sd[c] < 0 || sd[d] < 0) idx.push(vert(b), vert(c), vert(d));
+      }
+    }
+  }
+  // 縁の厚み: 1 つの三角形にしか使われていない辺を、後ろへ押し出す
+  const nFront = idx.length;
+  const edgeCount = new Map();
+  for (let t = 0; t < nFront; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const a = idx[t + e], b = idx[t + ((e + 1) % 3)];
+      const key = a < b ? `${a},${b}` : `${b},${a}`;
+      const v = edgeCount.get(key);
+      edgeCount.set(key, v ? [v[0] + 1, v[1], v[2]] : [1, a, b]);
+    }
+  }
+  const thick = 0.03;
+  for (const [, [cnt, a, b]] of edgeCount) {
+    if (cnt !== 1) continue;
+    const base = pos.length / 3;
+    for (const v of [a, b]) {
+      const x = pos[v * 3], y = pos[v * 3 + 1];
+      pos.push(x, y, pos[v * 3 + 2]);
+      uv.push(uv[v * 2], uv[v * 2 + 1]);
+    }
+    for (const v of [a, b]) {
+      const x = pos[v * 3], y = pos[v * 3 + 1];
+      pos.push(x, y, curve(x, y) - thick);
+      uv.push(uv[v * 2], uv[v * 2 + 1]);
+    }
+    // 向きは後で法線から決める（両面で描く材質）
+    idx.push(base, base + 1, base + 3, base, base + 3, base + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.addGroup(0, nFront, 0);
+  g.addGroup(nFront, idx.length - nFront, 1);
+  g.computeVertexNormals();
+  return g;
+}
+
+function lodOf(levels, size) {
+  const lod = new THREE.LOD();
+  levels.forEach(([mesh, k]) => lod.addLevel(mesh, k * size));
+  return lod;
+}
+
+// ---------------------------------------------------------------------------------------------
 
 export class FormLibrary {
-  constructor(seed = 1) {
+  constructor(seed = 1, renderer = null) {
     const rng = rngOf(seed * 9173 + 5);
+    this.sun = { value: new THREE.Vector3(0.4, 0.8, 0.4) };     // 大気の明るい側（setSun で太陽に合わせる）
+    this.real = !!ASSETS;
+    this.boneGeos = [0, 1, 2].map((v) => boneGeometry(v));
+    this.boneMat = new THREE.MeshStandardMaterial({ color: '#efe6d2', vertexColors: true, roughness: 0.6, metalness: 0 });
+    if (ASSETS) {
+      this.buildReal(rng, renderer);
+      return;
+    }
     this.sphere = new THREE.SphereGeometry(1, 40, 24);
     this.ringGeo = new THREE.RingGeometry(1.35, 2.2, 64, 1);
     // RingGeometry の UV を「内側 → 外側」に貼り直す
@@ -315,8 +555,6 @@ export class FormLibrary {
         side: THREE.DoubleSide, depthWrite: false, roughness: 0.9 }) : null;
       return { mat, ring, tilt: (rng() - 0.5) * 0.9 };
     });
-    this.boneGeos = [0, 1, 2].map((v) => boneGeometry(v));
-    this.boneMat = new THREE.MeshStandardMaterial({ color: '#f1e8d6', vertexColors: true, roughness: 0.55, metalness: 0 });
     this.masks = [];
     for (let i = 0; i < 8; i++) {
       const type = i % 4;
@@ -328,8 +566,65 @@ export class FormLibrary {
     }
   }
 
+  buildReal(rng, renderer) {
+    let env = null;
+    if (renderer) {
+      try {
+        const pm = new THREE.PMREMGenerator(renderer);
+        env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+        pm.dispose();
+      } catch { env = null; }
+    }
+    this.sphereGeos = [[128, 64], [48, 24], [20, 10]].map(([a, b]) => new THREE.SphereGeometry(1, a, b));
+    this.cloudGeos = [[128, 64], [48, 24], [20, 10]].map(([a, b]) => new THREE.SphereGeometry(1.012, a, b));
+    this.atmoGeo = new THREE.SphereGeometry(1.035, 48, 24);
+    this.planets = ASSETS.planets.map((p) => {
+      const t = p.tex;
+      const mat = p.unlit
+        ? limbDark(new THREE.MeshBasicMaterial({ map: t.emissive ?? t.map }))
+        : darkSide(new THREE.MeshStandardMaterial({
+          map: t.map, normalMap: t.normal, roughnessMap: t.rough, roughness: t.rough ? 1 : p.roughness, metalness: 0,
+          emissiveMap: t.emissive, emissive: t.emissive ? new THREE.Color('#ffffff') : new THREE.Color(0), emissiveIntensity: t.emissive ? 1.6 : 0,
+        }), 0.18);
+      if (mat.normalMap) mat.normalScale.set(1, 1);
+      const clouds = t.clouds ? darkSide(new THREE.MeshStandardMaterial({ color: '#ffffff', alphaMap: t.clouds, transparent: true,
+        depthWrite: false, roughness: 1, metalness: 0 }), 0.18) : null;
+      let ring = null, ringGeo = null;
+      if (p.ring) {
+        ringGeo = new THREE.RingGeometry(p.ring.inner, p.ring.outer, 128, 1);
+        const rp = ringGeo.attributes.position, ruv = ringGeo.attributes.uv;
+        for (let i = 0; i < rp.count; i++) ruv.setXY(i, (Math.hypot(rp.getX(i), rp.getY(i)) - p.ring.inner) / (p.ring.outer - p.ring.inner), 0.5);
+        ring = darkSide(new THREE.MeshStandardMaterial({ map: t.ring, transparent: true, side: THREE.DoubleSide, depthWrite: false,
+          roughness: 0.95, metalness: 0 }), 0.25);
+      }
+      const atmo = p.atmosphere && !p.unlit ? atmosphereMaterial(p.atmosphere, this.sun) : null;
+      const glow = p.unlit ? new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending,
+        depthWrite: false, transparent: true }) : null;
+      // 天王星は横倒し（輪が縦に見える）
+      const tilt = (rng() - 0.5) * 0.9 + (p.name === 'uranus' ? 1.45 : 0);
+      return { name: p.name, mat, clouds, ring, ringGeo, atmo, glow, tilt };
+    });
+    this.masks = ASSETS.masks.map((m) => {
+      const t = m.tex;
+      const front = new THREE.MeshStandardMaterial({
+        map: t.map, normalMap: t.normal, aoMap: t.orm, aoMapIntensity: 1, roughnessMap: t.orm, metalnessMap: t.orm,
+        roughness: 1, metalness: m.metal ? 1 : 0, envMap: env, envMapIntensity: m.metal ? 1.0 : 0.5,
+      });
+      const side = new THREE.MeshStandardMaterial({ color: m.metal ? '#3a2c1a' : '#22150d', roughness: m.metal ? 0.5 : 0.85,
+        metalness: m.metal ? 0.8 : 0, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.4 });
+      const geos = [1, 2, 4].map((st) => maskGeometryFromData(m, st));
+      return { name: m.name, geos, mats: [front, side] };
+    });
+  }
+
+  // 大気の明るい側を、光の向き（ワールド座標）に合わせる
+  setSun(dir) {
+    this.sun.value.copy(dir).normalize();
+  }
+
   // 長さ len (m) の魚の変身先を 1 そろい作る。戻り値の group を魚の object に入れる
   instance(rng, len) {
+    if (this.real) return this.instanceReal(rng, len);
     const group = new THREE.Group();
     const p = this.planets[Math.floor(rng() * this.planets.length)];
     const planet = new THREE.Group();
@@ -350,6 +645,60 @@ export class FormLibrary {
     const mask = new THREE.Mesh(m.geo, m.mat);
     mask.scale.setScalar(len * 0.95);
     mask.userData.wobble = rng() * 6.28;
+    group.add(planet, bone, mask);
+    for (const o of group.children) o.visible = false;
+    return { group, planet, bone, mask };
+  }
+
+  instanceReal(rng, len) {
+    const group = new THREE.Group();
+    const pk = Math.floor(rng() * this.planets.length);
+    const p = this.planets[pk];
+    const planet = new THREE.Group();
+    const size = len * (0.32 + rng() * 0.18);
+    const meshes = (mat, geos = this.sphereGeos) => geos.map((g) => new THREE.Mesh(g, mat));
+    const [b0, b1, b2] = meshes(p.mat);
+    const ball = lodOf([[b0, 0], [b1, 14], [b2, 45]], size);
+    ball.userData.formKey = `planet${pk}`;
+    ball.userData.exportMesh = b0;
+    planet.add(ball);
+    if (p.clouds) {
+      const [c0, c1, c2] = meshes(p.clouds, this.cloudGeos);
+      const clouds = lodOf([[c0, 0], [c1, 14], [c2, 45]], size);
+      clouds.userData.formKey = `cloud${pk}`;
+      clouds.userData.exportMesh = c0;
+      planet.add(clouds);
+      planet.userData.clouds = clouds;
+    }
+    if (p.atmo) planet.add(new THREE.Mesh(this.atmoGeo, p.atmo));
+    if (p.glow) {
+      const glow = new THREE.Sprite(p.glow);
+      glow.scale.setScalar(4.4);
+      planet.add(glow);
+    }
+    if (p.ring) {
+      const ring = new THREE.Mesh(p.ringGeo, p.ring);
+      ring.rotation.x = -Math.PI / 2;
+      ring.userData.formKey = `ring${pk}`;
+      planet.add(ring);
+    }
+    planet.rotation.z = p.tilt;
+    planet.scale.setScalar(size);
+    planet.userData.spin = (0.15 + rng() * 0.5) * (rng() < 0.5 ? -1 : 1);
+    planet.userData.ball = ball;
+    const bk = Math.floor(rng() * this.boneGeos.length);
+    const bone = new THREE.Mesh(this.boneGeos[bk], this.boneMat);
+    bone.scale.setScalar(len);
+    bone.userData.formKey = `bone${bk}`;
+    const mk = Math.floor(rng() * this.masks.length);
+    const m = this.masks[mk];
+    const msize = len * 0.95;
+    const [m0, m1, m2] = m.geos.map((g) => new THREE.Mesh(g, m.mats));
+    const mask = lodOf([[m0, 0], [m1, 5], [m2, 14]], msize);
+    mask.scale.setScalar(msize);
+    mask.userData.wobble = rng() * 6.28;
+    mask.userData.formKey = `mask${mk}`;
+    mask.userData.exportMesh = m1;
     group.add(planet, bone, mask);
     for (const o of group.children) o.visible = false;
     return { group, planet, bone, mask };

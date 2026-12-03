@@ -203,9 +203,9 @@ python tools/composite.py footage.mp4 --layers fish_png --matte matte --out chec
 | 形 | 内容 |
 | --- | --- |
 | 魚 `fish` | Fish Kit の魚（元の姿） |
-| 惑星 `planet` | 模様・色・輪のある小さな星。ゆっくり自転する |
+| 惑星 `planet` | 地球型・月・水星・火星・木星・土星・天王星・海王星・金星・氷の星・火山の星・溶岩の星・太陽の 13 種類。雲・大気のふち・クレーター・ガスの渦・輪。ゆっくり自転し、夜側は暗く沈む |
 | 骨 `bone` | 魚の骨格（頭・背骨・肋骨・ひれ）。泳ぐ向きのまま首を振る |
-| 仮面 `mask` | 民族の仮面ふうの面（8 種類）。いつもカメラの方を向いて、少し揺れる |
+| 仮面 `mask` | 木を彫った民族の仮面ふうの面 7 種類と青銅の面 1 種類。彫りの凹凸・木目・ノミ跡・剥げた顔料・ひび・汚れ。いつもカメラの方を向いて、少し揺れる |
 | いろいろ `mix` | 上の形が魚ごとに混ざる（`morph.mix` に入れた形から選ぶ） |
 
 | 設定 | 内容 |
@@ -216,6 +216,21 @@ python tools/composite.py footage.mp4 --layers fish_png --matte matte --out chec
 | 変わる前にバラバラに入れ替わる | 変わる直前の数フレーム、形がコマごとにランダムに入れ替わる（コマ送りの「チラつき」） |
 | 形の入れ替わり（何コマ打ち） | チラつきで形が変わる間隔。2 = 2 コマに 1 回 |
 | 動きのコマ打ち | 群れの動きを N コマごとに止める（ストップモーション風）。カメラは毎フレーム実写に合わせる。2 以上ではモーションブラーなし |
+
+### 惑星と仮面を実写寄りにする（`forms/`）
+
+惑星と仮面の質感（色・凹凸・ツヤ・光る所）は、`forms/` フォルダの画像から作ります。
+このフォルダはリポジトリに入っているので、そのまま使えます。作り直すとき（大きさや種類を変えるとき）は:
+
+```bash
+python tools/make_forms.py                    # 全部（数分。numpy と Pillow が要る）
+python tools/make_forms.py --only masks       # 仮面だけ
+python tools/make_forms.py --only planets --names terra,mars --size 4096   # 一部だけ、もっと細かく
+python tools/make_forms.py --preview          # swarm/preview_planets.png・preview_masks.png に一覧を出す
+```
+
+どれもプログラムで作った模様で、天体写真や実在の仮面の写しではありません。
+`forms/` がないときは、以前の簡単な形で動きます。
 
 **トランジション** をオンにすると、「画面が埋まるフレーム」に向けて惑星・仮面・骨・魚が奥から押し寄せ、
 画面を埋めてからカメラの横を抜けていきます。カット替えをこの陰に隠せます。
@@ -311,7 +326,8 @@ ffmpeg -i footage.mp4 -framerate 30 -start_number 1 -i fish_png/fish_%04d.png \
 | `swarm.js` | カメラの読み込み、群れのシミュレーション、描画 |
 | `config.js` | 設定の初期値 |
 | `environment.js` | 背景の差し替え（海の中: 水・砂・岩・海藻・光・漂う粒） |
-| `forms.js` | 変身の形（惑星・骨・仮面）をその場で作る |
+| `forms.js` | 変身の形（惑星・骨・仮面）。`forms/` の質感を読み込む |
+| `forms/` | 惑星と仮面の質感（`tools/make_forms.py` で作る） |
 | `bake.js` | Blender 用の書き出し（動き・形・カメラ） |
 | `blender_import.py` | Blender への読み込み（アドオン兼コマンドライン） |
 | `setup.py` | three.js と Fish Kit の魚をダウンロード（`vendor/`・`kit/` に入る） |

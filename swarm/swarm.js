@@ -756,6 +756,8 @@ export class SwarmView {
     this.rim.color.set(L.rim.color);
     this.rim.intensity = L.rim.intensity;
     this.rim.position.copy(dir).multiplyScalar(-10).setY(6);
+    this.sunDir = dir;
+    this.formLib?.setSun?.(dir);
     this.hemi.color.set(L.hemi.sky);
     this.hemi.groundColor.set(L.hemi.ground);
     this.hemi.intensity = L.hemi.intensity;
@@ -877,12 +879,20 @@ export class SwarmView {
     return keys.some((k) => k[1] !== 'fish') || !!this.cfg.transition?.enabled;
   }
 
+  ensureFormLib() {
+    if (!this.formLib) {
+      this.formLib = new FormLibrary(1, this.renderer);
+      if (this.sunDir) this.formLib.setSun(this.sunDir);
+    }
+    return this.formLib;
+  }
+
   buildForms() {
     this.formSets = [];
     this._fishObjs = null;
     this._items = null;
     if (!this.formsUsed()) return;
-    this.formLib = this.formLib ?? new FormLibrary(1);
+    this.ensureFormLib();
     const sim = this.sim;
     const rng = mulberry32(this.cfg.seed * 4111 + 3);
     const mixOf = this.cfg.morph.mix?.length ? this.cfg.morph.mix : FORMS;
@@ -967,7 +977,10 @@ export class SwarmView {
   }
 
   animateForm(set, form, time, i, camPos, root) {
-    if (form === 'planet') set.planet.userData.ball.rotation.y = time * set.planet.userData.spin;
+    if (form === 'planet') {
+      set.planet.userData.ball.rotation.y = time * set.planet.userData.spin;
+      if (set.planet.userData.clouds) set.planet.userData.clouds.rotation.y = time * set.planet.userData.spin * 1.2;
+    }
     else if (form === 'bone') set.bone.rotation.y = Math.sin(time * 7 + i) * 0.12;
     else if (form === 'mask') {
       root.updateMatrixWorld();
@@ -987,7 +1000,7 @@ export class SwarmView {
     this._items = null;
     const T = this.cfg.transition;
     if (!T?.enabled) return;
-    this.formLib = this.formLib ?? new FormLibrary(1);
+    this.ensureFormLib();
     if (!this.waveGroup) { this.waveGroup = new THREE.Group(); this.scene.add(this.waveGroup); }
     const rng = mulberry32(this.cfg.seed * 313 + 17);
     const tr = this.track;

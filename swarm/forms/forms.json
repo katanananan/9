@@ -1,0 +1,235 @@
+{
+ "planets": [
+  {
+   "name": "terra",
+   "map": "planet_terra.jpg",
+   "normal": "planet_terra_n.jpg",
+   "roughnessMap": "planet_terra_r.jpg",
+   "roughness": 0.32,
+   "clouds": "clouds_terra.jpg",
+   "atmosphere": "#6fa8ff"
+  },
+  {
+   "name": "luna",
+   "map": "planet_luna.jpg",
+   "normal": "planet_luna_n.jpg",
+   "roughness": 0.97
+  },
+  {
+   "name": "mars",
+   "map": "planet_mars.jpg",
+   "normal": "planet_mars_n.jpg",
+   "roughness": 0.95,
+   "atmosphere": "#e8a878"
+  },
+  {
+   "name": "jove",
+   "map": "planet_jove.jpg",
+   "roughness": 0.9,
+   "atmosphere": "#f2d8b0"
+  },
+  {
+   "name": "saturn",
+   "map": "planet_saturn.jpg",
+   "roughness": 0.9,
+   "ring": {
+    "map": "ring_saturn.png",
+    "inner": 1.24,
+    "outer": 2.3
+   },
+   "atmosphere": "#f0dcb0"
+  },
+  {
+   "name": "neptune",
+   "map": "planet_neptune.jpg",
+   "roughness": 0.9,
+   "atmosphere": "#7aa6ff"
+  },
+  {
+   "name": "venus",
+   "map": "planet_venus.jpg",
+   "roughness": 0.95,
+   "atmosphere": "#ffe2a8"
+  },
+  {
+   "name": "europa",
+   "map": "planet_europa.jpg",
+   "normal": "planet_europa_n.jpg",
+   "roughness": 0.8
+  },
+  {
+   "name": "io",
+   "map": "planet_io.jpg",
+   "roughness": 0.85
+  },
+  {
+   "name": "lava",
+   "map": "planet_lava.jpg",
+   "normal": "planet_lava_n.jpg",
+   "roughness": 0.9,
+   "emissive": "planet_lava_e.jpg"
+  },
+  {
+   "name": "sun",
+   "map": "planet_sun.jpg",
+   "roughness": 1.0,
+   "emissive": "planet_sun_e.jpg",
+   "unlit": true
+  },
+  {
+   "name": "mercury",
+   "map": "planet_mercury.jpg",
+   "normal": "planet_mercury_n.jpg",
+   "roughness": 0.97
+  },
+  {
+   "name": "uranus",
+   "map": "planet_uranus.jpg",
+   "roughness": 0.9,
+   "ring": {
+    "map": "ring_uranus.png",
+    "inner": 1.6,
+    "outer": 2.0
+   },
+   "atmosphere": "#bff0f0"
+  }
+ ],
+ "masks": [
+  {
+   "name": "kaolin",
+   "map": "mask_kaolin.jpg",
+   "normal": "mask_kaolin_n.jpg",
+   "orm": "mask_kaolin_orm.jpg",
+   "geo": "mask_kaolin_geo.png",
+   "height": [
+    -0.00082,
+    0.0573
+   ],
+   "sdfRange": 0.02,
+   "size": [
+    0.6666666666666666,
+    1.0
+   ],
+   "metal": false
+  },
+  {
+   "name": "horns",
+   "map": "mask_horns.jpg",
+   "normal": "mask_horns_n.jpg",
+   "orm": "mask_horns_orm.jpg",
+   "geo": "mask_horns_geo.png",
+   "height": [
+    -0.00085,
+    0.11103
+   ],
+   "sdfRange": 0.02,
+   "size": [
+    0.6666666666666666,
+    1.0
+   ],
+   "metal": false
+  },
+  {
+   "name": "plank",
+   "map": "mask_plank.jpg",
+   "normal": "mask_plank_n.jpg",
+   "orm": "mask_plank_orm.jpg",
+   "geo": "mask_plank_geo.png",
+   "height": [
+    -6e-05,
+    0.08549
+   ],
+   "sdfRange": 0.02,
+   "size": [
+    0.6666666666666666,
+    1.0
+   ],
+   "metal": false
+  },
+  {
+   "name": "antelope",
+   "map": "mask_antelope.jpg",
+   "normal": "mask_antelope_n.jpg",
+   "orm": "mask_antelope_orm.jpg",
+   "geo": "mask_antelope_geo.png",
+   "height": [
+    -0.00015,
+    0.0792
+   ],
+   "sdfRange": 0.02,
+   "size": [
+    0.6666666666666666,
+    1.0
+   ],
+   "metal": false
+  },
+  {
+   "name": "bronze",
+   "map": "mask_bronze.jpg",
+   "normal": "mask_bronze_n.jpg",
+   "orm": "mask_bronze_orm.jpg",
+   "geo": "mask_bronze_geo.png",
+   "height": [
+    -0.00011,
+    0.09441
+   ],
+   "sdfRange": 0.02,
+   "size": [
+    0.6666666666666666,
+    1.0
+   ],
+   "metal": true
+  },
+  {
+   "name": "bird",
+   "map": "mask_bird.jpg",
+   "normal": "mask_bird_n.jpg",
+   "orm": "mask_bird_orm.jpg",
+   "geo": "mask_bird_geo.png",
+   "height": [
+    0.0,
+    0.11374
+   ],
+   "sdfRange": 0.02,
+   "size": [
+    0.6666666666666666,
+    1.0
+   ],
+   "metal": false
+  },
+  {
+   "name": "beard",
+   "map": "mask_beard.jpg",
+   "normal": "mask_beard_n.jpg",
+   "orm": "mask_beard_orm.jpg",
+   "geo": "mask_beard_geo.png",
+   "height": [
+    -0.00025,
+    0.08642
+   ],
+   "sdfRange": 0.02,
+   "size": [
+    0.6666666666666666,
+    1.0
+   ],
+   "metal": false
+  },
+  {
+   "name": "sun",
+   "map": "mask_sun.jpg",
+   "normal": "mask_sun_n.jpg",
+   "orm": "mask_sun_orm.jpg",
+   "geo": "mask_sun_geo.png",
+   "height": [
+    0.0,
+    0.07993
+   ],
+   "sdfRange": 0.02,
+   "size": [
+    0.6666666666666666,
+    1.0
+   ],
+   "metal": false
+  }
+ ]
+}

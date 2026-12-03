@@ -15,12 +15,13 @@ function shown(o) {
   return true;
 }
 
-// 変身の形の名前（planet3, ring3, bone1, mask5 …）
+// 変身の形: userData.formKey の付いた物（planet3, cloud3, ring3, bone1, mask5 …）
 function formKeyer(lib) {
   const cache = new Map();
   return (mesh) => {
+    if (mesh.userData.formKey) return mesh.userData.formKey;
     if (cache.has(mesh)) return cache.get(mesh);
-    let key = null;
+    let key = null;                                        // 簡単な形（forms/ がないとき）
     lib.planets.forEach((p, k) => {
       if (p.mat === mesh.material) key = `planet${k}`;
       else if (p.ring && p.ring === mesh.material) key = `ring${k}`;
@@ -35,8 +36,16 @@ function formKeyer(lib) {
 
 function formMeshes(set) {
   if (!set) return [];
-  const out = [...set.planet.children, set.bone, set.mask];
-  return out.filter((o) => o.isMesh);
+  const out = [];
+  const walk = (o) => {
+    for (const c of o.children) {
+      if (c.userData.formKey) out.push(c);                                   // LOD など（中身は見ない）
+      else if (c.isMesh) { if (!c.material?.isShaderMaterial) out.push(c); }  // 大気（シェーダー）は除く
+      else walk(c);
+    }
+  };
+  walk(set.group);
+  return out;
 }
 
 // view: SwarmView。戻り値 { json: オブジェクト, glb: ArrayBuffer | null }
@@ -104,7 +113,7 @@ export async function bakeForBlender(view, { from, to, onProgress } = {}) {
         if (!shown(mesh)) continue;
         const key = keyOf(mesh);
         if (!key) continue;
-        if (!meshes.has(key)) meshes.set(key, mesh);
+        if (!meshes.has(key)) meshes.set(key, mesh.userData.exportMesh ?? mesh);
         putMatrix(slot(i, key, 'form', fi), mesh);
       }
     }

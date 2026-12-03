@@ -125,6 +125,7 @@ import { CONFIG } from './config.js';
 import { CameraTrack, simulate, SwarmView, deepMerge, loadAvailableFish } from './swarm.js';
 import { ENV_PRESETS } from './environment.js';
 import { bakeForBlender } from './bake.js';
+import { loadFormAssets } from './forms.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -605,6 +606,7 @@ try {
   rebuildTrack();
   status('魚を読み込み中…');
   available = await loadAvailableFish('./kit/');
+  await loadFormAssets('./forms/');
   buildSpecies();
   runSim();
 } catch (e) {
