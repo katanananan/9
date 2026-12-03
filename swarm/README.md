@@ -147,6 +147,55 @@ node render_headless.cjs --out ../fish_png --settings swarm-settings.json
 人の切り抜きは、DaVinci Resolve の **マジックマスク**（人物）や After Effects の **ロトブラシ** で作ります。
 こうすると、奥を回る魚は人の後ろに隠れ、手前の魚は人の前を横切ります。
 
+## 背景と地面を差し替える（海の中にする）
+
+実写の人だけを切り抜いて、three.js で作った海の中（砂の地面・岩・海藻・上から差す光・漂う粒）に立たせます。
+カメラは魚と同じ（トラッキング or 固定カメラ）なので、地面の遠近や足元の位置が実写とそろいます。
+
+1. まず **背景をオフ** のまま、実写を見ながらカメラを合わせる（固定カメラならピンクの目安で）
+2. **背景を差し替える** をオン → **雰囲気** を選ぶ（明るい浅瀬 / 深い海 / 夕方の海）。色や光は個別に変えられる
+3. **人の立ち位置** に、実写の人が立っている位置 `[[x, z], …]`（メートル）を入れると足元に影が落ちる。
+   固定カメラなら、ピンクの目安の位置が `[[-1.5, 0], [0, 0], [1.5, 0]]`
+4. **手前と奥に分けて書き出す** をオンにして書き出す
+
+人のまわり（**人のまわりの空き**）と、カメラと人のあいだには岩や海藻を置きません。
+置くと、人より手前にあるはずの物が人の後ろに描かれてしまうためです。
+
+書き出されるファイルと重ねる順番（下から）:
+
+```
+5. fish_front_####.png   手前の魚・手前の漂う粒             ← いちばん上
+4. 人（実写から切り抜き）  色を水の色に寄せ、light_####.png を「スクリーン」で重ねる
+3. fish_back_####.png    奥の魚
+2. bg_####.png           海の背景（水・地面・岩・海藻・光の筋・奥の漂う粒）
+```
+
+`light_####.png` は、水面からのゆらめく光（黒地に白）です。人のレイヤーに「スクリーン」で 30% くらい重ねると、
+人にも光がゆらめいて、水の中にいるように見えます。
+
+### 人の切り抜き（マット）を自動で作る
+
+```bash
+pip install mediapipe opencv-python-headless numpy                  # 初回だけ
+python tools/person_matte.py footage.mp4 --out matte                  # → matte/matte_0001.png …（白 = 人）
+python tools/person_matte.py footage.mp4 --out matte --preview check.mp4   # 確認用の動画も作る
+```
+
+人が小さく映っているカットは `--tiles 2` を付けます（遅くなる）。髪の毛や指先は苦手なので、
+アップのカットや大事なカットは DaVinci Resolve のマジックマスクや After Effects のロトブラシで仕上げてください。
+
+### 重ねて確認する
+
+編集ソフトを開かずに、重なり具合を動画で確認できます（numpy, Pillow, ffmpeg が必要）:
+
+```bash
+python tools/composite.py footage.mp4 --layers fish_png --matte matte --out check.mp4
+# 深い海なら人を少し暗く、水の色も背景に合わせる
+python tools/composite.py footage.mp4 --layers fish_png --matte matte --out check.mp4 --water "#1f5a78" --exposure 0.75
+```
+
+`fish_png` に `bg_####.png` があれば背景を差し替え、なければ実写の上に魚だけを重ねます。
+
 ## 5. 実写に重ねる
 
 **ffmpeg**（元の音声もそのまま残す。`-framerate` は実写と同じにする。29.97fps なら `30000/1001`）:
@@ -176,5 +225,6 @@ ffmpeg -i footage.mp4 -framerate 30 -start_number 1 -i fish_png/fish_%04d.png \
 | `index.html` | プレビュー・調整・書き出しのページ |
 | `swarm.js` | カメラの読み込み、群れのシミュレーション、描画 |
 | `config.js` | 設定の初期値 |
+| `environment.js` | 背景の差し替え（海の中: 水・砂・岩・海藻・光・漂う粒） |
 | `setup.py` | three.js と Fish Kit の魚をダウンロード（`vendor/`・`kit/` に入る） |
 | `render_headless.cjs` | ブラウザを開かずに PNG 連番を書き出す |

@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { loadFish, createFish, FishActor, FISH } from './kit/fish-kit.js';
+import { Environment } from './environment.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const ORIGIN = new THREE.Vector3();
@@ -559,7 +560,9 @@ export class SwarmView {
     }
     this.helpers.add(this.people);
     this.scene.add(this.helpers);
-    this.display = null;                       // ボケ入りのプレビューを描く 2D キャンバス（index.html が渡す）
+    this.display = null;                       // ボケ・背景入りのプレビューを描く 2D キャンバス（index.html が渡す）
+    this.env = new Environment();              // 背景の差し替え（海の中）
+    this.trackId = 0;
 
     this.fishGroup = new THREE.Group();
     this.scene.add(this.fishGroup);
@@ -571,6 +574,7 @@ export class SwarmView {
 
   setTrack(track) {
     this.track = track;
+    this.trackId++;
     if (this.points) { this.helpers.remove(this.points); this.points.geometry.dispose(); }
     this.points = null;
     if (track.points.length) {
@@ -616,6 +620,23 @@ export class SwarmView {
     return !!this.cfg.render.dof?.enabled;
   }
 
+  envOn() {
+    return !!this.cfg.environment?.enabled;
+  }
+
+  // ボケの計算に使う値: 距離 s の物のボケの直径 (px) = k * |s - focus| / s
+  dofParams() {
+    const dof = this.cfg.render.dof;
+    const cam = this.camera;
+    const v = this._v ?? (this._v = new THREE.Vector3());
+    const aspect = this.track.width / this.track.height;
+    const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * aspect);
+    const f = 18 / Math.tan(hfov / 2);                                       // 35mm 換算の焦点距離 (mm)
+    const focus = dof.focus > 0 ? dof.focus : Math.max(-v.copy(CHEST).applyMatrix4(cam.matrixWorldInverse).z, 0.3);
+    const k = (f * f) / (Math.max(dof.fNumber, 0.5) * Math.max(focus * 1000 - f, 1)) / 36 * this.canvas.width;
+    return { k, focus };
+  }
+
   // ピントのボケ（被写界深度）: 魚をボケの大きさごとの「層」に分ける。奥の層から順に並べて返す。
   // 戻り値: { slice: Int16Array（魚ごとの層の番号, -1 = 描かない）, blurs: [層ごとのぼかし px] }
   dofSlices(mask) {
@@ -625,19 +646,14 @@ export class SwarmView {
       for (let i = 0; i < n; i++) if (mask[i]) slice[i] = 0;
       return { slice, blurs: [0] };
     }
-    const dof = this.cfg.render.dof;
+    const { k, focus: s1 } = this.dofParams();
     const cam = this.camera;
     const v = this._v ?? (this._v = new THREE.Vector3());
-    const aspect = this.track.width / this.track.height;
-    const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * aspect);
-    const f = 18 / Math.tan(hfov / 2);                                       // 35mm 換算の焦点距離 (mm)
-    const s1 = (dof.focus > 0 ? dof.focus : Math.max(v.copy(CHEST).applyMatrix4(cam.matrixWorldInverse).z * -1, 0.3)) * 1000;
-    const k = (f * f) / (Math.max(dof.fNumber, 0.5) * Math.max(s1 - f, 1)) / 36 * this.canvas.width;  // 錯乱円 → px
     const keys = new Map();                                                  // 層のキー → 番号
     const lv = new Int16Array(n);
     for (let i = 0; i < n; i++) {
       if (!mask[i]) continue;
-      const s2 = Math.max(-v.copy(this.actors[i].object.position).applyMatrix4(cam.matrixWorldInverse).z, 0.05) * 1000;
+      const s2 = Math.max(-v.copy(this.actors[i].object.position).applyMatrix4(cam.matrixWorldInverse).z, 0.05);
       const c = k * Math.abs(s2 - s1) / s2;                                  // ボケの直径 (px)
       const level = c < 1.2 ? 0 : Math.min(Math.round(Math.log(c / 1.2) / Math.log(1.55)) + 1, 14);
       lv[i] = level === 0 ? 0 : (s2 < s1 ? -level : level);                  // マイナス = ピントより手前
@@ -651,15 +667,45 @@ export class SwarmView {
     return { slice, blurs };
   }
 
-  // 今のポーズで layer の魚を描き、ctx（2D）に置く。ボケがオンなら層ごとに描いてぼかして重ねる
-  drawLayer(frame, layer, ctx, withHelpers = false) {
+  // 背景（海の中）を設定とカメラに合わせる
+  syncEnv() {
+    if (this.envOn()) this.env.build(this.cfg, this.track, this.trackId);
+  }
+
+  // 今のポーズで layer を描き、ctx（2D）に置く。
+  //   'all' | 'front' | 'back': 魚（ボケがオンなら層ごとに描いてぼかして重ねる）。背景がオンなら手前の漂う粒も
+  //   'bg':    背景（水・地面・岩・海藻・光の筋・奥の漂う粒）
+  //   'light': 人に重ねるゆらめく光（黒地に白）
+  drawLayer(frame, layer, ctx, withHelpers = false, clear = true) {
     this.track.apply(this.camera, frame, this.scale);
     const { width: w, height: h } = this.canvas;
+    if (clear) ctx.clearRect(0, 0, w, h);
+    const env = this.envOn() ? this.env : null;
+    if (env) {
+      this.syncEnv();
+      env.setTime((frame - this.track.start) / this.track.fps);
+    }
+    if (layer === 'bg' || layer === 'light') {
+      if (!env) return;
+      if (layer === 'light') {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, w, h);
+        this.renderer.render(env.lightScene, this.camera);
+        ctx.drawImage(this.canvas, 0, 0, w, h);
+        return;
+      }
+      this.renderer.render(env.bgScene, this.camera);
+      ctx.drawImage(this.canvas, 0, 0, w, h);
+      if (env.setSnow(this.camera, w, this.splitDistance(), 1e9, this.dofOn() ? this.dofParams() : null)) {
+        this.renderer.render(env.snowScene, this.camera);
+        ctx.drawImage(this.canvas, 0, 0, w, h);
+      }
+      return;
+    }
     const { slice, blurs } = this.dofSlices(this.layerMask(layer));
     const floor = this.shadowFloor.visible;
     const helpers = this.helpers.visible;
     this.helpers.visible = false;
-    ctx.clearRect(0, 0, w, h);
     try {
       for (let s = 0; s < blurs.length; s++) {
         let any = false;
@@ -671,6 +717,10 @@ export class SwarmView {
         ctx.drawImage(this.canvas, 0, 0, w, h);
       }
       ctx.filter = 'none';
+      if (env && layer !== 'back' && env.setSnow(this.camera, w, 0, this.splitDistance(), this.dofOn() ? this.dofParams() : null)) {
+        this.renderer.render(env.snowScene, this.camera);
+        ctx.drawImage(this.canvas, 0, 0, w, h);
+      }
       if (withHelpers && helpers) {
         for (const a of this.actors) a.object.visible = false;
         this.shadowFloor.visible = false;
@@ -703,7 +753,13 @@ export class SwarmView {
 
     // 空気の霞み: haze.distance m 先の魚が haze.amount の割合で霞の色に溶ける（遠くの魚ほど薄く、奥行きが出る）
     const hz = L.haze;
-    if (hz && hz.amount > 0.001) {
+    if (this.envOn() && this.track) {
+      // 海の中: 魚も背景と同じ水の色に溶ける
+      this.env.build(cfg, this.track, this.trackId);
+      this.scene.fog = this.scene.fog ?? new THREE.FogExp2(0, 0);
+      this.scene.fog.color.copy(this.env.fogColor);
+      this.scene.fog.density = this.env.fogDensity;
+    } else if (hz && hz.amount > 0.001) {
       const density = Math.sqrt(-Math.log(1 - Math.min(hz.amount, 0.99))) / Math.max(hz.distance, 0.1);
       if (!this.scene.fog) this.scene.fog = new THREE.FogExp2(hz.color, density);
       this.scene.fog.color.set(hz.color);
@@ -823,12 +879,14 @@ export class SwarmView {
   showFrame(frame) {
     this.stepTo(frame);
     const d = this.display;
-    if (d && this.dofOn()) {
+    if (d && (this.dofOn() || this.envOn())) {
       if (d.width !== this.canvas.width || d.height !== this.canvas.height) {
         d.width = this.canvas.width;
         d.height = this.canvas.height;
       }
-      this.drawLayer(frame, 'all', d.getContext('2d'), true);
+      const ctx = d.getContext('2d');
+      if (this.envOn()) this.drawLayer(frame, 'bg', ctx);
+      this.drawLayer(frame, 'all', ctx, true, !this.envOn());
       d.style.visibility = 'visible';
       this.canvas.style.visibility = 'hidden';
     } else {
@@ -840,7 +898,7 @@ export class SwarmView {
 
   // いまプレビューに見えている絵のキャンバス
   get shownCanvas() {
-    return this.display && this.dofOn() ? this.display : this.canvas;
+    return this.display && (this.dofOn() || this.envOn()) ? this.display : this.canvas;
   }
 
   // 書き出し用: フルサイズ・補助線なし・モーションブラー付きで 1 フレーム描いて PNG の Blob を返す。

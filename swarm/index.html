@@ -27,7 +27,7 @@
   label.row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
   label.row output { color: var(--accent); font-variant-numeric: tabular-nums; }
   label.check { display: flex; gap: 6px; align-items: center; margin: 7px 0; }
-  select, input[type=number] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+  select, input[type=number], input[type=text] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
   button, .file { background: #22313b; color: var(--text); border: 1px solid #335060; border-radius: 6px; padding: 6px 10px;
     cursor: pointer; font: inherit; display: inline-block; }
   button:hover, .file:hover { border-color: var(--accent); }
@@ -90,6 +90,10 @@
     <h2>ライト</h2>
     <div id="lightControls"></div>
 
+    <h2>背景・地面（海の中にする）</h2>
+    <p class="sub">実写の人だけを切り抜いて、この背景の上に重ねます。カメラ合わせは背景をオフにして実写で行ってください。</p>
+    <div id="envControls"></div>
+
     <h2>書き出し</h2>
     <div id="renderControls"></div>
     <button id="exportBtn" class="primary" type="button">PNG 連番を書き出す（フォルダを選ぶ）</button>
@@ -114,6 +118,7 @@
 <script type="module">
 import { CONFIG } from './config.js';
 import { CameraTrack, simulate, SwarmView, deepMerge, loadAvailableFish } from './swarm.js';
+import { ENV_PRESETS } from './environment.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -194,6 +199,23 @@ const CONTROLS = [
   ['fixedControls', 'fixedCamera.panDeg', '左右の向き (°)', 'range', [-45, 45, 0.5], 'cam'],
   ['fixedControls', 'fixedCamera.seconds', '長さ（秒）', 'range', [1, 60, 0.1], 'cam'],
   ['fixedControls', 'fixedCamera.fps', 'フレームレート', 'select', [['23.976', '23.976'], ['24', '24'], ['25', '25'], ['29.97', '29.97'], ['30', '30'], ['50', '50'], ['59.94', '59.94'], ['60', '60']], 'cam'],
+  ['envControls', 'environment.enabled', '背景を差し替える', 'checkbox', null, 'env'],
+  ['envControls', 'environment.preset', '雰囲気', 'select', [['shallow', '明るい浅瀬'], ['deep', '深い海'], ['sunset', '夕方の海']], 'env'],
+  ['envControls', 'environment.water.top', '水の色（上）', 'color', null, 'env'],
+  ['envControls', 'environment.water.bottom', '水の色（下・遠く）', 'color', null, 'env'],
+  ['envControls', 'environment.water.visibility', '見通せる距離 (m)', 'range', [5, 150, 1], 'env'],
+  ['envControls', 'environment.sand.color', '砂の色', 'color', null, 'env'],
+  ['envControls', 'environment.sand.ripples', '砂の波もよう', 'range', [0, 2, 0.05], 'env'],
+  ['envControls', 'environment.caustics', 'ゆらめく光', 'range', [0, 2, 0.05], 'env'],
+  ['envControls', 'environment.rays', '上から差す光の筋', 'range', [0, 2, 0.05], 'env'],
+  ['envControls', 'environment.rocks', '岩の数', 'range', [0, 80, 1], 'env'],
+  ['envControls', 'environment.rockColor', '岩の色', 'color', null, 'env'],
+  ['envControls', 'environment.plants', '海藻の株の数', 'range', [0, 200, 1], 'env'],
+  ['envControls', 'environment.particles', '漂う粒', 'range', [0, 10000, 100], 'env'],
+  ['envControls', 'environment.clearRadius', '人のまわりの空き (m)', 'range', [0.5, 8, 0.1], 'env'],
+  ['envControls', 'environment.feet', '人の立ち位置 [[x, z], …]（足元の影）', 'json', null, 'env'],
+  ['envControls', 'environment.footShadow', '足元の影の濃さ', 'range', [0, 1, 0.05], 'env'],
+  ['envControls', 'environment.seed', '岩・海藻の並び（シード）', 'number', null, 'env'],
   ['renderControls', 'render.motionBlur', 'モーションブラー（サンプル数, 0=なし）', 'range', [0, 16, 1], 'none'],
   ['renderControls', 'render.shutter', 'シャッター（0.5 = 180°）', 'range', [0.05, 1, 0.05], 'none'],
   ['renderControls', 'render.softFins', 'ひれを半透明に', 'checkbox', null, SIM],
@@ -222,6 +244,8 @@ function buildControls() {
         el = Object.assign(document.createElement('input'), { type: 'range', min: opt[0], max: opt[1], step: opt[2] });
       } else if (type === 'color') {
         el = Object.assign(document.createElement('input'), { type: 'color' });
+      } else if (type === 'json') {
+        el = Object.assign(document.createElement('input'), { type: 'text', style: 'width:150px', spellcheck: false });
       } else if (type === 'select') {
         el = document.createElement('select');
         for (const [v, t] of opt) el.append(new Option(t, v));
@@ -244,6 +268,7 @@ function syncControls() {
   for (const el of document.querySelectorAll('[data-path]')) {
     const v = getPath(cfg, el.dataset.path);
     if (el.dataset.type === 'checkbox') el.checked = !!v;
+    else if (el.dataset.type === 'json') { if (document.activeElement !== el) el.value = JSON.stringify(v); }
     else el.value = v;
     if (el._out) el._out.textContent = Number(v).toFixed(el.step && Number(el.step) < 1 ? 2 : 0);
   }
@@ -253,14 +278,21 @@ function syncControls() {
 function onControl(el) {
   const t = el.dataset.type;
   const numeric = t === 'select' && el.dataset.path === 'fixedCamera.fps';
-  const v = t === 'checkbox' ? el.checked : (t === 'select' && !numeric) || t === 'color' ? el.value : Number(el.value);
+  let v = t === 'checkbox' ? el.checked : (t === 'select' && !numeric) || t === 'color' ? el.value : Number(el.value);
+  if (t === 'json') {
+    try { v = JSON.parse(el.value); el.style.borderColor = ''; } catch { el.style.borderColor = 'var(--err)'; return; }
+  }
   setPath(cfg, el.dataset.path, v);
+  if (el.dataset.path === 'environment.preset' && ENV_PRESETS[v]) {
+    cfg.environment = deepMerge(cfg.environment, ENV_PRESETS[v].environment);
+    cfg.light = deepMerge(cfg.light, ENV_PRESETS[v].light);
+  }
   syncControls();
   store();
   const kind = el.dataset.kind;
   if (kind === 'cam') { if (cfg.fixedCamera.enabled || el.dataset.path === 'fixedCamera.enabled') { rebuildTrack(); scheduleSim(); } }
   else if (kind === SIM) scheduleSim();
-  else if (kind === LOOK) { view.applyConfig(cfg); redraw(); }
+  else if (kind === LOOK || kind === 'env') { view.applyConfig(cfg); redraw(); }
   else if (kind === 'scale') { view.setScale(cfg.render.previewScale); redraw(); }
 }
 
@@ -451,7 +483,7 @@ $('exportBtn').onclick = async () => {
   $('playBtn').textContent = '▶ 再生';
   $('exportBtn').textContent = '書き出しを止める';
   const t0 = performance.now();
-  const layers = cfg.layers.split ? ['front', 'back'] : ['all'];
+  const layers = exportLayers();
   try {
     for (let f = track.start; f <= track.end && exporting; f++) {
       const blobs = await view.exportFrame(f, layers);
@@ -478,8 +510,17 @@ $('exportBtn').onclick = async () => {
   }
 };
 
+// 書き出すレイヤー。背景を差し替えるなら、背景（bg）と人に重ねる光（light）も
+function exportLayers() {
+  const fish = cfg.layers.split ? ['front', 'back'] : ['all'];
+  if (!cfg.environment.enabled) return fish;
+  return ['bg', ...fish, ...(cfg.environment.caustics > 0 ? ['light'] : [])];
+}
+
 function frameName(layer, f) {
-  return `fish_${layer === 'all' ? '' : layer + '_'}${String(f).padStart(4, '0')}.png`;
+  const n = String(f).padStart(4, '0');
+  if (layer === 'bg' || layer === 'light') return `${layer}_${n}.png`;
+  return `fish_${layer === 'all' ? '' : layer + '_'}${n}.png`;
 }
 
 // ---------------------------------------------------------------------- 設定の保存・読み込み
@@ -524,10 +565,10 @@ try {
 // ヘッドレス書き出し（render_headless.cjs）用
 window.swarmApp = {
   info: () => ({ start: track.start, end: track.end, width: track.width, height: track.height, fps: track.fps,
-    fish: view.sim?.n ?? 0, layers: cfg.layers.split ? ['front', 'back'] : ['all'] }),
+    fish: view.sim?.n ?? 0, layers: exportLayers() }),
   // { ファイル名: base64 PNG }
   async exportFrame(f) {
-    const blobs = await view.exportFrame(f, cfg.layers.split ? ['front', 'back'] : ['all']);
+    const blobs = await view.exportFrame(f, exportLayers());
     const out = {};
     for (const [layer, blob] of Object.entries(blobs)) out[frameName(layer, f)] = await blobToBase64(blob);
     return out;

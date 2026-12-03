@@ -163,12 +163,15 @@ blender -b --python tracking_composite.py -- footage.mp4 --percentage 50 --frame
 ## 魚の大群を合成する（three.js）
 
 [Fish Kit](https://cda-social.github.io/aquarium/models-gallery.html)（CC0）の魚 177 種類から、
-いろんな魚の大群を実写の空間に泳がせることができます。くわしくは **[swarm/README.md](swarm/README.md)**。
+いろんな魚の大群を実写の空間に泳がせることができます。背景と地面を海の中に差し替えることもできます。
+くわしくは **[swarm/README.md](swarm/README.md)**。
 
 ```bash
 blender -b --python tracking_composite.py -- footage.mp4 --no-render   # → footage_camera.json
 python swarm/setup.py                                                  # three.js と魚をダウンロード
 cd swarm && python -m http.server 8000                                 # → Chrome で http://localhost:8000/
+python tools/person_matte.py footage.mp4 --out matte                   # 人の切り抜き（魚を人の後ろに回す・背景を差し替える）
+python tools/composite.py footage.mp4 --layers fish_png --matte matte --out check.mp4   # 重ねて確認
 ```
 
 ---
@@ -253,3 +256,5 @@ blender -b --python tools/check_against_ground_truth.py -- test_plate/plate_comp
 | `tools/make_test_plate.py` | 練習用の疑似実写フッテージを生成 |
 | `tools/check_against_ground_truth.py` | 正解データと比べて精度を検証 |
 | `swarm/` | 実写に魚の大群を合成する three.js ページ（[説明](swarm/README.md)） |
+| `tools/person_matte.py` | 実写から人を切り抜くマットを自動で作る（MediaPipe） |
+| `tools/composite.py` | 実写・マット・魚・背景を重ねた確認用の動画を作る |

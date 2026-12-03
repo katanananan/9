@@ -95,6 +95,24 @@ export const CONFIG = {
     distance: 0,          // 分け目の距離 (m)。0 = カメラから原点（人の位置）まで
   },
 
+  // 背景と地面を差し替える（海の中にする）。実写の人を切り抜いて、この背景の上に重ねる
+  environment: {
+    enabled: false,
+    preset: 'shallow',     // 'shallow'（明るい浅瀬） | 'deep'（深い海） | 'sunset'（夕方の海）。画面で選ぶと下の色が入る
+    seed: 1,               // 岩や海藻の並び
+    water: { top: '#a6eef2', bottom: '#14708a', visibility: 45 },   // 水の色（上・下）と、見通せる距離 (m)
+    sand: { color: '#e6d6ab', ripples: 1 },                         // 砂の色と、波もようの強さ
+    rockColor: '#8c8478',
+    caustics: 0.8,         // 地面と人に映るゆらめく光
+    rays: 0.55,            // 上から差す光の筋
+    rocks: 16,             // 岩の数
+    plants: 30,            // 海藻の株の数
+    particles: 2500,       // 漂う粒（マリンスノー）
+    clearRadius: 2.5,      // 人のまわり何 m には物を置かないか
+    feet: [[-1.5, 0], [0, 0], [1.5, 0]],   // 人の立ち位置 [x, z]（m）。足元に影を落とす
+    footShadow: 0.6,       // 足元の影の濃さ
+  },
+
   render: {
     softFins: true,        // ひれを半透明に（false で軽くなる）
     motionBlur: 5,         // 書き出し時のモーションブラーのサンプル数（0 = なし）
