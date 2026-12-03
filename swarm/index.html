@@ -101,7 +101,7 @@
   </aside>
 
   <main id="main">
-    <div id="stageWrap"><div id="stage"><video id="plate" muted playsinline preload="auto"></video><canvas id="view"></canvas></div></div>
+    <div id="stageWrap"><div id="stage"><video id="plate" muted playsinline preload="auto"></video><canvas id="view"></canvas><canvas id="final"></canvas></div></div>
     <div id="timeline">
       <button id="playBtn" type="button">▶ 再生</button>
       <input id="frameSlider" type="range" min="1" max="1" value="1">
@@ -140,6 +140,7 @@ if (params.get('settings')) {
 }
 
 const view = new SwarmView($('view'));
+view.display = $('final');
 let track = CameraTrack.demo();
 let available = [];
 let frame = 1;
@@ -149,7 +150,16 @@ let playing = false;
 const SIM = 'sim', LOOK = 'look';
 const CONTROLS = [
   ['controls', 'count', '魚の数', 'range', [20, 1500, 10], SIM],
-  ['controls', 'shape', '群れの形', 'select', [['river', '川（画面を横切る流れ）'], ['vortex', '渦（トルネード）']], SIM],
+  ['controls', 'shape', '群れの形', 'select', [['flow', '空間を流れる（カメラの横を抜けて奥へ・手前へ）'], ['river', '川（画面を横切る流れ）'], ['vortex', '渦（トルネード）']], SIM],
+  ['controls', 'flow.approachFrom', '手前に向かってくる側', 'select', [['right', '右'], ['left', '左']], SIM, 'flow'],
+  ['controls', 'flow.nearDistance', 'カメラにいちばん近づく距離 (m)', 'range', [0.6, 8, 0.1], SIM, 'flow'],
+  ['controls', 'flow.nearSide', 'そのとき画面のどこを通るか（0=真ん中 1=端）', 'range', [0, 1.5, 0.05], SIM, 'flow'],
+  ['controls', 'flow.nearHeight', 'そのときの高さ（カメラから ±m）', 'range', [-1.5, 1.5, 0.05], SIM, 'flow'],
+  ['controls', 'flow.spread', '人の横を通る距離 (m)', 'range', [0.5, 8, 0.1], SIM, 'flow'],
+  ['controls', 'flow.height', '人の横を通る高さ (m)', 'range', [0.2, 5, 0.05], SIM, 'flow'],
+  ['controls', 'flow.depth', '人の後ろ、どこまで奥へ行くか (m)', 'range', [1, 30, 0.5], SIM, 'flow'],
+  ['controls', 'flow.heightFar', 'いちばん奥での高さ (m)', 'range', [0.2, 8, 0.05], SIM, 'flow'],
+  ['controls', 'flow.width', '群れの太さ (m)', 'range', [0.2, 4, 0.05], SIM, 'flow'],
   ['controls', 'river.direction', '流れる向き', 'select', [['right', '右へ'], ['left', '左へ'], ['toward', '手前へ'], ['away', '奥へ']], SIM, 'river'],
   ['controls', 'river.height', '流れの高さ (m)', 'range', [0.1, 4, 0.05], SIM, 'river'],
   ['controls', 'river.width', '流れの幅 (m)', 'range', [0.2, 6, 0.05], SIM, 'river'],
@@ -171,6 +181,9 @@ const CONTROLS = [
   ['lightControls', 'light.sun.intensity', '太陽の強さ', 'range', [0, 6, 0.05], LOOK],
   ['lightControls', 'light.hemi.intensity', 'まわりの明るさ', 'range', [0, 4, 0.05], LOOK],
   ['lightControls', 'light.rim.intensity', '輪郭の光', 'range', [0, 4, 0.05], LOOK],
+  ['lightControls', 'light.haze.amount', '空気の霞み（遠くの魚をかすませる）', 'range', [0, 0.9, 0.05], LOOK],
+  ['lightControls', 'light.haze.distance', '霞みの距離 (m)', 'range', [2, 80, 1], LOOK],
+  ['lightControls', 'light.haze.color', '霞みの色（実写の遠景の色）', 'color', null, LOOK],
   ['lightControls', 'shadow.enabled', '床に影を落とす', 'checkbox', null, LOOK],
   ['lightControls', 'shadow.opacity', '影の濃さ', 'range', [0, 1, 0.05], LOOK],
   ['fixedControls', 'fixedCamera.enabled', '固定カメラを使う', 'checkbox', null, 'cam'],
@@ -184,6 +197,9 @@ const CONTROLS = [
   ['renderControls', 'render.motionBlur', 'モーションブラー（サンプル数, 0=なし）', 'range', [0, 16, 1], 'none'],
   ['renderControls', 'render.shutter', 'シャッター（0.5 = 180°）', 'range', [0.05, 1, 0.05], 'none'],
   ['renderControls', 'render.softFins', 'ひれを半透明に', 'checkbox', null, SIM],
+  ['renderControls', 'render.dof.enabled', 'ピントのボケ（カメラの近くの魚をぼかす）', 'checkbox', null, LOOK],
+  ['renderControls', 'render.dof.fNumber', 'F 値（35mm 換算, 小さいほどボケる）', 'range', [1.4, 22, 0.1], LOOK],
+  ['renderControls', 'render.dof.focus', 'ピントの距離 (m, 0=人の位置)', 'range', [0, 40, 0.1], LOOK],
   ['renderControls', 'render.previewScale', 'プレビューの解像度', 'range', [0.25, 1, 0.05], 'scale'],
   ['renderControls', 'layers.split', '手前と奥に分けて書き出す（人の後ろを通す用）', 'checkbox', null, 'none'],
   ['renderControls', 'layers.distance', '分け目の距離 (m, 0=人の位置)', 'range', [0, 40, 0.1], 'none'],
@@ -204,6 +220,8 @@ function buildControls() {
       const out = document.createElement('output');
       if (type === 'range') {
         el = Object.assign(document.createElement('input'), { type: 'range', min: opt[0], max: opt[1], step: opt[2] });
+      } else if (type === 'color') {
+        el = Object.assign(document.createElement('input'), { type: 'color' });
       } else if (type === 'select') {
         el = document.createElement('select');
         for (const [v, t] of opt) el.append(new Option(t, v));
@@ -235,7 +253,7 @@ function syncControls() {
 function onControl(el) {
   const t = el.dataset.type;
   const numeric = t === 'select' && el.dataset.path === 'fixedCamera.fps';
-  const v = t === 'checkbox' ? el.checked : t === 'select' && !numeric ? el.value : Number(el.value);
+  const v = t === 'checkbox' ? el.checked : (t === 'select' && !numeric) || t === 'color' ? el.value : Number(el.value);
   setPath(cfg, el.dataset.path, v);
   syncControls();
   store();
@@ -287,7 +305,8 @@ function runSim() {
     view.applyConfig(cfg);
     view.setSim(sim);
     redraw();
-    const extra = sim.path.kind === 'river' ? `、流れの長さ ±${sim.path.half.toFixed(1)}m` : '';
+    const extra = sim.path.kind === 'river' ? `、流れの長さ ±${sim.path.half.toFixed(1)}m`
+      : sim.path.kind === 'flow' ? `、輪の長さ ${sim.path.length.toFixed(0)}m` : '';
     status(`魚 ${sim.n} 匹 · ${new Set(sim.fish.map((f) => f.id)).size} 種類${extra}（計算 ${Math.round(performance.now() - t0)}ms）`);
   } catch (e) {
     console.error(e);
@@ -517,7 +536,7 @@ window.swarmApp = {
   preview(f, helpers = true) {
     view.setHelpers({ grid: helpers, points: helpers, people: helpers });
     setFrame(f); redraw();
-    return view.canvas.toDataURL('image/png');
+    return view.shownCanvas.toDataURL('image/png');
   },
   error: () => ($('status').className === 'err' ? $('status').textContent : null),
 };

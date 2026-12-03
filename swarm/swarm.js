@@ -10,6 +10,7 @@ import { loadFish, createFish, FishActor, FISH } from './kit/fish-kit.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const ORIGIN = new THREE.Vector3();
+const CHEST = new THREE.Vector3(0, 1.0, 0);     // 原点に立つ人の胸の高さ（手前・奥の分け目、ピントの位置）
 
 // ---------------------------------------------------------------------------------------------
 // 小物
@@ -232,6 +233,106 @@ function makeVortex(cfg) {
   };
 }
 
+// 空間を流れる群れ: カメラのすぐ横を抜けて奥へ泳ぎ、人の後ろを回り込んで、反対側から手前へ戻ってくる
+// 大きな輪。輪の一部はカメラの後ろ（画面の外）を通るので、途切れずに流れ続ける。
+function makeFlow(cfg, track) {
+  const fw = cfg.flow;
+  const { points: pts, camPos, camDist } = fw.points?.length >= 3
+    ? { points: fw.points.map((p) => new THREE.Vector3(...p)), ...flowCamera(fw, track) }
+    : flowPoints(fw, track);
+  const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
+  const N = Math.max(200, Math.ceil(curve.getLength() / 0.08));
+  const C = curve.getSpacedPoints(N).slice(0, N);
+  const T = C.map((_, k) => new THREE.Vector3().subVectors(C[(k + 1) % N], C[(k - 1 + N) % N]).normalize());
+  // 太さ: カメラの近くは細く、奥ほど太い
+  const rad = C.map((c) => {
+    const d = Math.hypot(c.x - camPos.x, c.z - camPos.z);
+    return fw.width * THREE.MathUtils.clamp(0.45 + 0.55 * d / camDist, 0.45, 1.4);
+  });
+  const center = C.reduce((a, c) => a.add(c), new THREE.Vector3()).multiplyScalar(1 / N);
+  const extent = Math.max(...C.map((c) => c.distanceTo(center)));
+  const idx = [];                                   // 魚ごとの「いま輪のどこにいるか」（隣の道に飛び移らないように）
+  const tmp = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3();
+
+  function nearest(p, i) {
+    let best = idx[i], bd = Infinity;
+    if (best === undefined) {
+      for (let k = 0; k < N; k++) { const d = C[k].distanceToSquared(p); if (d < bd) { bd = d; best = k; } }
+    } else {
+      const k0 = best;
+      for (let o = -8; o <= 40; o++) {
+        const k = (k0 + o + N) % N;
+        const d = C[k].distanceToSquared(p);
+        if (d < bd) { bd = d; best = k; }
+      }
+    }
+    idx[i] = best;
+    return best;
+  }
+  return {
+    kind: 'flow', center, extent, curve: C, length: curve.getLength(),
+    spawn(rng, out) {
+      const k = Math.floor(rng() * N);
+      side.crossVectors(T[k], UP).normalize();
+      up.crossVectors(side, T[k]).normalize();
+      const [u, v] = inDisk(rng);
+      return out.copy(C[k]).addScaledVector(side, u * rad[k]).addScaledVector(up, v * rad[k] * 0.7);
+    },
+    guide(p, out, i = 0) {
+      const k = nearest(p, i);
+      tmp.subVectors(p, C[k]);
+      tmp.addScaledVector(T[k], -tmp.dot(T[k]));       // 道の中心線からのずれ
+      const e = tmp.length() / rad[k];
+      const pull = Math.max(0, e - 0.55) * 2.0;
+      return out.copy(T[(k + 4) % N]).addScaledVector(tmp, -pull / Math.max(tmp.length(), 1e-6));
+    },
+    wrap() { return false; },
+  };
+}
+
+// 真ん中のフレームのカメラ位置と、カメラから人（中心）までの水平距離
+function flowCamera(fw, track) {
+  const cam = new THREE.PerspectiveCamera();
+  track.apply(cam, Math.round((track.start + track.end) / 2));
+  const c = new THREE.Vector3(...fw.center);
+  return { cam, camPos: cam.position.clone(), camDist: Math.max(Math.hypot(c.x - cam.position.x, c.z - cam.position.z), 1) };
+}
+
+function flowPoints(fw, track) {
+  const { cam, camPos, camDist: D } = flowCamera(fw, track);
+  const target = new THREE.Vector3(...fw.center);
+  const f = new THREE.Vector3(target.x - camPos.x, 0, target.z - camPos.z);
+  if (f.lengthSq() < 0.25) { cam.getWorldDirection(f); f.y = 0; }
+  f.normalize();
+  const r = new THREE.Vector3().crossVectors(f, UP).normalize();
+  const tanH = Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * cam.aspect;    // 横の画角（tan）
+  const s = fw.approachFrom === 'left' ? -1 : 1;                                // 手前に来る側
+  const near = fw.nearDistance;
+  const sNear = tanH * near * fw.nearSide;                                      // カメラの横を抜ける位置
+  const sBack = Math.max(sNear + 0.6, 1.2);                                     // カメラの後ろで折り返す幅（レンズの前は通さない）
+  const hC = camPos.y + fw.nearHeight;
+  const hP = fw.height, hF = fw.heightFar;
+  const sp = fw.spread, dp = fw.depth;
+  const mix = (a, b, t) => a + (b - a) * t;
+  const P = (a, x, h) => new THREE.Vector3(camPos.x, h, camPos.z).addScaledVector(f, a).addScaledVector(r, x * s);
+  return {
+    camPos, camDist: D,
+    points: [
+      P(-1.2, sBack, hC + 0.2),                  // カメラの後ろで折り返す（画面の外）
+      P(-1.2, -sBack, hC + 0.2),
+      P(near, -sNear, hC),                       // カメラのすぐ横を抜けて奥へ
+      P(D * 0.55, -sp * 0.8, mix(hC, hP, 0.6)),
+      P(D, -sp, hP),                             // 人の横
+      P(D + dp * 0.6, -sp * 0.6, mix(hP, hF, 0.7)),
+      P(D + dp, 0, hF),                          // いちばん奥（人の後ろ）
+      P(D + dp * 0.6, sp * 0.6, mix(hP, hF, 0.7)),
+      P(D, sp, hP),                              // 反対側の人の横
+      P(D * 0.55, sp * 0.8, mix(hC, hP, 0.6)),
+      P(near, sNear, hC),                        // 手前へ戻ってきて、カメラのすぐ横を抜ける
+    ],
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // 群れのシミュレーション（ボイド）
 // ---------------------------------------------------------------------------------------------
@@ -287,7 +388,7 @@ export function simulate(cfg, track, available) {
   const species = pickSpecies(cfg, available, rng);
   const n = species.length;
   const fish = species.map((id) => ({ id, lengthCm: displayLengthCm(id, cfg, rng), rand: rng() }));
-  const path = cfg.shape === 'vortex' ? makeVortex(cfg) : makeRiver(cfg, track);
+  const path = cfg.shape === 'vortex' ? makeVortex(cfg) : cfg.shape === 'flow' ? makeFlow(cfg, track) : makeRiver(cfg, track);
 
   const F = track.count + 1;                       // start-1 .. end
   const pos = new Float32Array(F * n * 3);
@@ -306,7 +407,7 @@ export function simulate(cfg, track, available) {
   const g = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
     path.spawn(rng, P[i]);
-    path.guide(P[i], g);
+    path.guide(P[i], g, i);
     D[i].copy(g).normalize();
   }
 
@@ -352,7 +453,7 @@ export function simulate(cfg, track, available) {
           wsum += w;
         }
       }
-      path.guide(p, want).multiplyScalar(fl.path);
+      path.guide(p, want, i).multiplyScalar(fl.path);
       want.addScaledVector(sep, fl.separation);
       if (wsum > 0) {
         want.addScaledVector(ali.multiplyScalar(1 / wsum), fl.alignment);
@@ -458,7 +559,7 @@ export class SwarmView {
     }
     this.helpers.add(this.people);
     this.scene.add(this.helpers);
-    this.layer = 'all';                        // 'all' | 'front' | 'back'（手前と奥に分けて書き出す）
+    this.display = null;                       // ボケ入りのプレビューを描く 2D キャンバス（index.html が渡す）
 
     this.fishGroup = new THREE.Group();
     this.scene.add(this.fishGroup);
@@ -496,18 +597,92 @@ export class SwarmView {
   // 手前／奥の分け目: カメラから原点（人の胸の高さ）までの距離。layers.distance > 0 ならその距離
   splitDistance() {
     const d = this.cfg.layers?.distance;
-    return d > 0 ? d : this.camera.position.distanceTo(this._chest ?? (this._chest = new THREE.Vector3(0, 1.0, 0)));
+    return d > 0 ? d : this.camera.position.distanceTo(CHEST);
   }
 
-  applyLayer() {
-    if (this.layer === 'all') {
-      for (const a of this.actors) a.object.visible = true;
-      return;
-    }
+  // layer（'all' | 'front' | 'back'）に入る魚なら 1
+  layerMask(layer) {
+    const m = new Uint8Array(this.actors.length).fill(1);
+    if (layer === 'all') return m;
     const split = this.splitDistance();
-    for (const a of this.actors) {
+    this.actors.forEach((a, i) => {
       const near = a.object.position.distanceTo(this.camera.position) < split;
-      a.object.visible = this.layer === 'front' ? near : !near;
+      m[i] = (layer === 'front') === near ? 1 : 0;
+    });
+    return m;
+  }
+
+  dofOn() {
+    return !!this.cfg.render.dof?.enabled;
+  }
+
+  // ピントのボケ（被写界深度）: 魚をボケの大きさごとの「層」に分ける。奥の層から順に並べて返す。
+  // 戻り値: { slice: Int16Array（魚ごとの層の番号, -1 = 描かない）, blurs: [層ごとのぼかし px] }
+  dofSlices(mask) {
+    const n = this.actors.length;
+    const slice = new Int16Array(n).fill(-1);
+    if (!this.dofOn()) {
+      for (let i = 0; i < n; i++) if (mask[i]) slice[i] = 0;
+      return { slice, blurs: [0] };
+    }
+    const dof = this.cfg.render.dof;
+    const cam = this.camera;
+    const v = this._v ?? (this._v = new THREE.Vector3());
+    const aspect = this.track.width / this.track.height;
+    const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * aspect);
+    const f = 18 / Math.tan(hfov / 2);                                       // 35mm 換算の焦点距離 (mm)
+    const s1 = (dof.focus > 0 ? dof.focus : Math.max(v.copy(CHEST).applyMatrix4(cam.matrixWorldInverse).z * -1, 0.3)) * 1000;
+    const k = (f * f) / (Math.max(dof.fNumber, 0.5) * Math.max(s1 - f, 1)) / 36 * this.canvas.width;  // 錯乱円 → px
+    const keys = new Map();                                                  // 層のキー → 番号
+    const lv = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      if (!mask[i]) continue;
+      const s2 = Math.max(-v.copy(this.actors[i].object.position).applyMatrix4(cam.matrixWorldInverse).z, 0.05) * 1000;
+      const c = k * Math.abs(s2 - s1) / s2;                                  // ボケの直径 (px)
+      const level = c < 1.2 ? 0 : Math.min(Math.round(Math.log(c / 1.2) / Math.log(1.55)) + 1, 14);
+      lv[i] = level === 0 ? 0 : (s2 < s1 ? -level : level);                  // マイナス = ピントより手前
+      keys.set(lv[i], 0);
+    }
+    // 奥（プラスの大きい方）→ ピント → 手前（マイナスの大きい方）の順
+    const order = [...keys.keys()].sort((a, b) => b - a);
+    order.forEach((key, j) => keys.set(key, j));
+    for (let i = 0; i < n; i++) if (mask[i]) slice[i] = keys.get(lv[i]);
+    const blurs = order.map((key) => (key === 0 ? 0 : 1.2 * Math.pow(1.55, Math.abs(key) - 1) * 0.3));
+    return { slice, blurs };
+  }
+
+  // 今のポーズで layer の魚を描き、ctx（2D）に置く。ボケがオンなら層ごとに描いてぼかして重ねる
+  drawLayer(frame, layer, ctx, withHelpers = false) {
+    this.track.apply(this.camera, frame, this.scale);
+    const { width: w, height: h } = this.canvas;
+    const { slice, blurs } = this.dofSlices(this.layerMask(layer));
+    const floor = this.shadowFloor.visible;
+    const helpers = this.helpers.visible;
+    this.helpers.visible = false;
+    ctx.clearRect(0, 0, w, h);
+    try {
+      for (let s = 0; s < blurs.length; s++) {
+        let any = false;
+        this.actors.forEach((a, i) => { a.object.visible = slice[i] === s; any ||= slice[i] === s; });
+        if (!any) continue;
+        this.shadowFloor.visible = floor && layer !== 'back';
+        this.renderer.render(this.scene, this.camera);
+        ctx.filter = blurs[s] > 0.3 ? `blur(${blurs[s].toFixed(2)}px)` : 'none';
+        ctx.drawImage(this.canvas, 0, 0, w, h);
+      }
+      ctx.filter = 'none';
+      if (withHelpers && helpers) {
+        for (const a of this.actors) a.object.visible = false;
+        this.shadowFloor.visible = false;
+        this.helpers.visible = true;
+        this.renderer.render(this.scene, this.camera);
+        ctx.drawImage(this.canvas, 0, 0, w, h);
+      }
+    } finally {
+      ctx.filter = 'none';
+      for (const a of this.actors) a.object.visible = true;
+      this.shadowFloor.visible = floor;
+      this.helpers.visible = helpers;
     }
   }
 
@@ -525,6 +700,17 @@ export class SwarmView {
     this.hemi.color.set(L.hemi.sky);
     this.hemi.groundColor.set(L.hemi.ground);
     this.hemi.intensity = L.hemi.intensity;
+
+    // 空気の霞み: haze.distance m 先の魚が haze.amount の割合で霞の色に溶ける（遠くの魚ほど薄く、奥行きが出る）
+    const hz = L.haze;
+    if (hz && hz.amount > 0.001) {
+      const density = Math.sqrt(-Math.log(1 - Math.min(hz.amount, 0.99))) / Math.max(hz.distance, 0.1);
+      if (!this.scene.fog) this.scene.fog = new THREE.FogExp2(hz.color, density);
+      this.scene.fog.color.set(hz.color);
+      this.scene.fog.density = density;
+    } else {
+      this.scene.fog = null;
+    }
 
     const sh = cfg.shadow;
     this.renderer.shadowMap.enabled = sh.enabled;
@@ -630,13 +816,31 @@ export class SwarmView {
 
   render(frame) {
     this.track.apply(this.camera, frame, this.scale);
-    this.applyLayer();
     this.renderer.render(this.scene, this.camera);
   }
 
+  // プレビュー。ボケがオンなら、display（2D キャンバス）に仕上がりを描いて、WebGL のキャンバスと入れ替える
   showFrame(frame) {
     this.stepTo(frame);
-    this.render(frame);
+    const d = this.display;
+    if (d && this.dofOn()) {
+      if (d.width !== this.canvas.width || d.height !== this.canvas.height) {
+        d.width = this.canvas.width;
+        d.height = this.canvas.height;
+      }
+      this.drawLayer(frame, 'all', d.getContext('2d'), true);
+      d.style.visibility = 'visible';
+      this.canvas.style.visibility = 'hidden';
+    } else {
+      this.render(frame);
+      if (d) d.style.visibility = 'hidden';
+      this.canvas.style.visibility = 'visible';
+    }
+  }
+
+  // いまプレビューに見えている絵のキャンバス
+  get shownCanvas() {
+    return this.display && this.dofOn() ? this.display : this.canvas;
   }
 
   // 書き出し用: フルサイズ・補助線なし・モーションブラー付きで 1 フレーム描いて PNG の Blob を返す。
@@ -644,34 +848,26 @@ export class SwarmView {
   async exportFrame(frame, layers = ['all']) {
     const samples = Math.max(0, Math.round(this.cfg.render.motionBlur));
     const shutter = THREE.MathUtils.clamp(this.cfg.render.shutter, 0.01, 1);
-    const helpersVisible = this.helpers.visible;
-    const shadowVisible = this.shadowFloor.visible;
-    this.helpers.visible = false;
     if (this.scale !== 1) this.setScale(1);
+    const newCanvas = () => Object.assign(document.createElement('canvas'), { width: this.canvas.width, height: this.canvas.height });
+    const accs = {};
+    for (const layer of layers) {
+      const acc = newCanvas();
+      accs[layer] = { acc, ctx: acc.getContext('2d') };
+    }
     const out = {};
-    try {
-      if (samples < 2) {
-        this.stepTo(frame);
-        for (const layer of layers) {
-          this.layer = layer;
-          this.shadowFloor.visible = shadowVisible && layer !== 'back';
-          this.render(frame);
-          out[layer] = await canvasToBlob(this.canvas);
-        }
-        return out;
-      }
+    if (samples < 2) {
+      this.stepTo(frame);
+      for (const layer of layers) this.drawLayer(frame, layer, accs[layer].ctx);
+    } else {
       // フレーム frame-shutter 〜 frame の間を samples 回に分けて描き、平均する
-      this.stepTo(frame - 1);
-      const accs = {};
-      for (const layer of layers) {
-        const acc = document.createElement('canvas');
-        acc.width = this.canvas.width;
-        acc.height = this.canvas.height;
-        const ctx = acc.getContext('2d');
+      const work = newCanvas();
+      const wctx = work.getContext('2d');
+      for (const { ctx } of Object.values(accs)) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 1 / samples;
-        accs[layer] = { acc, ctx };
       }
+      this.stepTo(frame - 1);
       const fdt = 1 / this.track.fps;
       let prev = frame - 1;
       for (let k = 0; k < samples; k++) {
@@ -680,21 +876,14 @@ export class SwarmView {
         this.updateActors((t - prev) * fdt);
         prev = t;
         for (const layer of layers) {
-          this.layer = layer;
-          this.shadowFloor.visible = shadowVisible && layer !== 'back';
-          this.render(t);
-          accs[layer].ctx.drawImage(this.canvas, 0, 0);
+          this.drawLayer(t, layer, wctx);
+          accs[layer].ctx.drawImage(work, 0, 0);
         }
       }
       this.frame = frame;
-      for (const layer of layers) out[layer] = await canvasToBlob(accs[layer].acc);
-      return out;
-    } finally {
-      this.layer = 'all';
-      this.applyLayer();
-      this.helpers.visible = helpersVisible;
-      this.shadowFloor.visible = shadowVisible;
     }
+    for (const layer of layers) out[layer] = await canvasToBlob(accs[layer].acc);
+    return out;
   }
 }
 

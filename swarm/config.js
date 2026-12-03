@@ -5,7 +5,7 @@
 
 export const CONFIG = {
   seed: 1,                 // 乱数の種。変えると群れの並びが変わる
-  count: 300,              // 魚の数
+  count: 500,              // 魚の数
 
   // 使う魚の ID（null なら setup.py でダウンロードした全種類）。ID は kit/available.json か README を参照
   species: null,
@@ -16,7 +16,8 @@ export const CONFIG = {
   size: { minCm: 12, maxCm: 70, scale: 1.0, jitter: 0.12 },
 
   // 群れの形: 'river'（川のように横切る流れ） / 'vortex'（渦・トルネード）
-  shape: 'river',
+  //          'flow'（空間を流れる: カメラの横を抜けて奥へ、人の後ろを回って手前へ戻ってくる大きな輪）
+  shape: 'flow',
   river: {
     direction: 'right',    // 'right' | 'left' | 'toward'（手前へ） | 'away'（奥へ）
     center: [0, 0, 0],     // 流れが通る位置（床の上の点）
@@ -32,6 +33,20 @@ export const CONFIG = {
     heightMin: 0.4,        // 渦の下端 (m)
     heightMax: 2.4,        // 渦の上端 (m)
     clockwise: false,      // 上から見て時計回り
+  },
+
+  flow: {
+    center: [0, 0, 0],     // 人が立つ位置（輪はここの後ろを回り込む）
+    approachFrom: 'right', // 手前に向かってくる側（'right' | 'left'）。反対側は奥へ泳いでいく
+    nearDistance: 2.5,     // カメラにいちばん近づくところの、カメラからの距離 (m)。小さいほど魚が大きく映る
+    nearSide: 0.75,        // そのとき画面のどこを通るか（0 = 真ん中, 1 = 画面の端）
+    nearHeight: 0,         // そのときの高さ（カメラの高さから ±m）
+    spread: 2.4,           // 人の横を通るときの、中心からの距離 (m)
+    depth: 6,              // 人の後ろ、どこまで奥へ行くか (m)
+    height: 1.3,           // 人の横を通るときの高さ (m)
+    heightFar: 2.0,        // いちばん奥での高さ (m)
+    width: 1.0,            // 群れの太さ（人のあたりでの半径 m。カメラの近くは細く、奥は太くなる）
+    points: null,          // 自分で道を作るとき: [[x, y, z], ...]（3 点以上。輪になる）。null なら上の値から作る
   },
 
   speed: 0.8,              // 泳ぐ速さ (m/s)
@@ -57,6 +72,8 @@ export const CONFIG = {
     sun: { azimuth: 35, elevation: 50, intensity: 1.9, color: '#fff7dc' },
     rim: { intensity: 0.7, color: '#bfdcff' },
     hemi: { sky: '#d6ebff', ground: '#565f6a', intensity: 1.1 },
+    // 空気の霞み: distance m 先で amount の割合だけ color に溶ける（0 = なし）。色は実写の遠景（空や遠くの芝）に合わせる
+    haze: { amount: 0.2, distance: 20, color: '#c8d2d8' },
   },
   shadow: { enabled: false, opacity: 0.3, mapSize: 2048 },
 
@@ -83,5 +100,11 @@ export const CONFIG = {
     motionBlur: 5,         // 書き出し時のモーションブラーのサンプル数（0 = なし）
     shutter: 0.5,          // シャッター開角（0.5 = 180°。実写に合わせる）
     previewScale: 0.5,     // プレビューの解像度倍率（書き出しは常に 100%）
+    // ピントのボケ（被写界深度）。カメラのすぐ近くを通る魚は、実写のカメラでもボケて映る
+    dof: {
+      enabled: true,
+      fNumber: 5.6,        // F 値（35mm 換算。小さいほどボケる）
+      focus: 0,            // ピントの距離 (m)。0 = 人（原点）の位置
+    },
   },
 };
