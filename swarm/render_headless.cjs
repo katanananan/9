@@ -12,6 +12,8 @@
 //   --settings  ブラウザの「設定を保存」で作った JSON（なければ config.js のまま）
 //   --frames    書き出す範囲（例 1-48）。省略で全部
 //   --software  GPU を使わずに描く（GPU のないサーバー用。遅い）
+//   --bake      PNG の代わりに、Blender 用の swarm_bake.json と swarm_forms.glb を --out のフォルダに書き出す
+//               （swarm/blender_import.py で読み込む）
 
 const fs = require('fs');
 const http = require('http');
@@ -26,6 +28,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--software') a.software = true;
+    else if (k === '--bake') a.bake = true;
     else if (k.startsWith('--')) a[k.slice(2)] = argv[++i];
   }
   if (!a.camera && !a.settings) {
@@ -87,6 +90,15 @@ async function main() {
   console.log(`魚 ${info.fish} 匹, ${info.width}x${info.height}, フレーム ${from}-${to} → ${args.out}/`);
 
   fs.mkdirSync(args.out, { recursive: true });
+  if (args.bake) {
+    const { json, glb } = await page.evaluate(([a, b]) => window.swarmApp.bake(a, b), [from, to]);
+    fs.writeFileSync(path.join(args.out, 'swarm_bake.json'), json);
+    if (glb) fs.writeFileSync(path.join(args.out, 'swarm_forms.glb'), Buffer.from(glb, 'base64'));
+    console.log(`完了: ${path.join(args.out, 'swarm_bake.json')}${glb ? ' / swarm_forms.glb' : ''}`);
+    await browser.close();
+    server.close();
+    return;
+  }
   const t0 = Date.now();
   for (let f = from; f <= to; f++) {
     const files = await page.evaluate((fr) => window.swarmApp.exportFrame(fr), f);

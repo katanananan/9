@@ -101,6 +101,7 @@
     <h2>書き出し</h2>
     <div id="renderControls"></div>
     <button id="exportBtn" class="primary" type="button">PNG 連番を書き出す（フォルダを選ぶ）</button>
+    <button id="bakeBtn" type="button" title="魚・惑星・骨・仮面の動きを Blender に持っていく（blender_import.py で読み込む）">Blender 用に書き出す</button>
     <div class="btns">
       <button id="saveSettings" type="button">設定を保存</button>
       <label class="file">設定を読み込む<input id="loadSettings" type="file" accept=".json"></label>
@@ -123,6 +124,7 @@
 import { CONFIG } from './config.js';
 import { CameraTrack, simulate, SwarmView, deepMerge, loadAvailableFish } from './swarm.js';
 import { ENV_PRESETS } from './environment.js';
+import { bakeForBlender } from './bake.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -544,6 +546,33 @@ function frameName(layer, f) {
   return `fish_${layer === 'all' ? '' : layer + '_'}${n}.png`;
 }
 
+// ---------------------------------------------------------------------- Blender 用の書き出し
+function download(name, data, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$('bakeBtn').onclick = async () => {
+  if (!view.sim || exporting) return;
+  $('bakeBtn').disabled = true;
+  try {
+    const { json, glb } = await bakeForBlender(view, {
+      onProgress: (done, total) => { status(`Blender 用に書き出し中… ${done}/${total}`); return new Promise(requestAnimationFrame); },
+    });
+    download('swarm_bake.json', JSON.stringify(json), 'application/json');
+    if (glb) download('swarm_forms.glb', glb, 'model/gltf-binary');
+    status(`Blender 用に書き出しました: swarm_bake.json${glb ? ' と swarm_forms.glb' : ''}（同じフォルダに置いて blender_import.py で読み込む）`);
+  } catch (e) {
+    console.error(e);
+    status(e.message, 'err');
+  } finally {
+    $('bakeBtn').disabled = false;
+    redraw();
+  }
+};
+
 // ---------------------------------------------------------------------- 設定の保存・読み込み
 $('saveSettings').onclick = () => {
   const a = document.createElement('a');
@@ -601,6 +630,11 @@ window.swarmApp = {
     return view.shownCanvas.toDataURL('image/png');
   },
   error: () => ($('status').className === 'err' ? $('status').textContent : null),
+  // Blender 用: { json: 文字列, glb: base64 | null }
+  async bake(from, to) {
+    const { json, glb } = await bakeForBlender(view, { from, to });
+    return { json: JSON.stringify(json), glb: glb ? await blobToBase64(new Blob([glb])) : null };
+  },
   view,
 };
 async function blobToBase64(blob) {

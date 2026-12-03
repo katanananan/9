@@ -242,6 +242,45 @@ transition: { enabled: true, frame: 100, spread: 8, form: 'mix', mix: ['planet',
 render: { step: 2 },     // 2 コマ打ち
 ```
 
+## Blender で仕上げる（演奏シーンなど）
+
+ページで作った群れ・変身・トランジションを、そのまま Blender のシーンに持っていけます。
+Cycles の本物の影・映り込み・ピントのボケ・モーションブラーで仕上げたいカット（演奏シーンのアップなど）に。
+
+1. 実写を `tracking_composite.py` でトラッキングして、カメラの JSON を書き出す（[README](../README.md)）
+2. このページでそのカメラを読み込み、群れ・変身・トランジションを作る
+3. **Blender 用に書き出す** → `swarm_bake.json` と `swarm_forms.glb`（同じフォルダに置く）
+4. トラッキングした .blend に読み込む:
+
+```bash
+# 読み込んで保存（カメラはトラッキングしたものをそのまま使う）
+blender shot.blend --background --python swarm/blender_import.py -- swarm_bake.json --save shot_swarm.blend
+
+# 演奏者の後ろを回らせる: 人のマットで、人より奥の物を隠す
+python tools/person_matte.py shot.mp4 --out matte
+blender shot.blend --background --python swarm/blender_import.py -- swarm_bake.json --matte matte --save shot_swarm.blend
+
+# そのまま透明背景の PNG 連番（fish_####.png）までレンダリング → tools/composite.py の --layers に使える
+blender shot.blend --background --python swarm/blender_import.py -- swarm_bake.json --matte matte --render fish_png/
+```
+
+ブラウザを開かずに書き出すなら: `node render_headless.cjs --camera camera.json --settings swarm-settings.json --out bake --bake`
+
+Blender の画面から使うなら、`blender_import.py` を **編集 > プリファレンス > アドオン > ディスクからインストール** で入れて、
+**ファイル > インポート > Fish Swarm (.json)**。
+
+| 読み込まれる物 | 内容 |
+| --- | --- |
+| 魚 | Fish Kit の形（`kit/fish/*.glb`）に、泳ぐくねり（ジオメトリノード「Swarm Swim」）。ページと同じ動き |
+| 惑星・骨・仮面 | ページと同じ形・模様。形が切り替わるフレーム、コマ打ちもそのまま |
+| カメラ | シーンにカメラがなければ作る（固定カメラのカット用。ページのピントのボケも） |
+| 太陽・空 | シーンに光がなければ、ページの太陽の向き・空の色で作る |
+| 人の後ろに回す板（`--matte`） | カメラに貼り付いた見えない板。人のマットが白いところで、板より奥の物を隠す |
+
+- 魚の数 × 使った形の数だけオブジェクトができます（500 匹で 4 つの形なら約 2,000 個）。形どうしはメッシュを共有するので軽い
+- 霞（遠くが色に溶ける）はページだけの効果です。Blender ではワールドの「ミスト」やボリュームで足してください
+- 光は実写に合わせて調整を。トラッキングしたシーンの太陽・影を受ける床（シャドウキャッチャー）はそのまま使われます
+
 ## 5. 実写に重ねる
 
 **ffmpeg**（元の音声もそのまま残す。`-framerate` は実写と同じにする。29.97fps なら `30000/1001`）:
@@ -273,5 +312,7 @@ ffmpeg -i footage.mp4 -framerate 30 -start_number 1 -i fish_png/fish_%04d.png \
 | `config.js` | 設定の初期値 |
 | `environment.js` | 背景の差し替え（海の中: 水・砂・岩・海藻・光・漂う粒） |
 | `forms.js` | 変身の形（惑星・骨・仮面）をその場で作る |
+| `bake.js` | Blender 用の書き出し（動き・形・カメラ） |
+| `blender_import.py` | Blender への読み込み（アドオン兼コマンドライン） |
 | `setup.py` | three.js と Fish Kit の魚をダウンロード（`vendor/`・`kit/` に入る） |
 | `render_headless.cjs` | ブラウザを開かずに PNG 連番を書き出す |
