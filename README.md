@@ -172,6 +172,7 @@ python swarm/setup.py                                                  # three.j
 cd swarm && python -m http.server 8000                                 # → Chrome で http://localhost:8000/
 python tools/person_matte.py footage.mp4 --out matte                   # 人の切り抜き（魚を人の後ろに回す・背景を差し替える）
 python tools/composite.py footage.mp4 --layers fish_png --matte matte --out check.mp4   # 重ねて確認
+python tools/composite.py shotA.mp4 --matte matteA --layers fish_png --out check.mp4 --next shotB.mp4 --next-matte matteB   # 物が押し寄せて次のカットへ
 ```
 
 ---

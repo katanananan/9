@@ -113,11 +113,35 @@ export const CONFIG = {
     footShadow: 0.6,       // 足元の影の濃さ
   },
 
+  // 変身: 魚が惑星・骨・仮面に変わる。keys: [[フレーム, 形], ...]（形: 'fish' | 'planet' | 'bone' | 'mask' | 'mix'）
+  //   'mix' は魚ごとにばらばら（mix に並べた形から選ぶ）。最初のキーより前は魚
+  morph: {
+    keys: [],              // 例: [[24, 'planet'], [60, 'bone'], [96, 'mask'], [130, 'mix']]
+    mix: ['fish', 'planet', 'bone', 'mask'],
+    sweep: 'left',         // 切り替わりが進む向き: 'none' | 'left' | 'right' | 'up' | 'down' | 'near' | 'far' | 'random'
+    sweepFrames: 12,       // 切り替わりが全体に広がるまでのフレーム数
+    flicker: 6,            // 切り替わる前に、形がコマごとにバラバラに入れ替わるフレーム数（コマ送りの変身）
+    hold: 2,               // 形の入れ替わりを何コマごとにするか（2 = 2 コマ打ち）
+  },
+
+  // トランジション: 画面いっぱいに物が飛んできて、frame で画面が埋まる（ここでカットを切り替える）
+  transition: {
+    enabled: false,
+    frame: 48,             // 画面がいちばん埋まるフレーム
+    spread: 10,            // 物が来るタイミングのばらつき（フレーム）
+    form: 'mix',           // 'fish' | 'planet' | 'bone' | 'mask' | 'mix'
+    mix: ['planet', 'mask', 'bone', 'fish'],
+    count: 90,             // 物の数
+    size: 1.0,             // 大きさ（大きいほど隙間なく埋まる）
+    speed: 7,              // 飛んでくる速さ (m/s)
+  },
+
   render: {
     softFins: true,        // ひれを半透明に（false で軽くなる）
     motionBlur: 5,         // 書き出し時のモーションブラーのサンプル数（0 = なし）
     shutter: 0.5,          // シャッター開角（0.5 = 180°。実写に合わせる）
     previewScale: 0.5,     // プレビューの解像度倍率（書き出しは常に 100%）
+    step: 1,               // コマ打ち（2 = 2 コマ打ち、3 = 3 コマ打ち。ストップモーションっぽくなる。カメラは毎フレーム）
     // ピントのボケ（被写界深度）。カメラのすぐ近くを通る魚は、実写のカメラでもボケて映る
     dof: {
       enabled: true,

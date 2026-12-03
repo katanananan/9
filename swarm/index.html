@@ -90,6 +90,10 @@
     <h2>ライト</h2>
     <div id="lightControls"></div>
 
+    <h2>変身・トランジション</h2>
+    <p class="sub">魚が惑星・骨・仮面に変わる（コマ送り）。トランジションは画面いっぱいに物が飛んできて、そのフレームでカットを切り替えます。</p>
+    <div id="morphControls"></div>
+
     <h2>背景・地面（海の中にする）</h2>
     <p class="sub">実写の人だけを切り抜いて、この背景の上に重ねます。カメラ合わせは背景をオフにして実写で行ってください。</p>
     <div id="envControls"></div>
@@ -199,6 +203,19 @@ const CONTROLS = [
   ['fixedControls', 'fixedCamera.panDeg', '左右の向き (°)', 'range', [-45, 45, 0.5], 'cam'],
   ['fixedControls', 'fixedCamera.seconds', '長さ（秒）', 'range', [1, 60, 0.1], 'cam'],
   ['fixedControls', 'fixedCamera.fps', 'フレームレート', 'select', [['23.976', '23.976'], ['24', '24'], ['25', '25'], ['29.97', '29.97'], ['30', '30'], ['50', '50'], ['59.94', '59.94'], ['60', '60']], 'cam'],
+  ['morphControls', 'morph.keys', '変身のキー [[フレーム, 形], …]', 'json', null, 'forms'],
+  ['morphControls', 'morph.sweep', '変身が進む向き', 'select', [['left', '左から'], ['right', '右から'], ['up', '上から'], ['down', '下から'], ['near', '手前から'], ['far', '奥から'], ['random', 'ばらばら'], ['none', 'いっせいに']], 'forms'],
+  ['morphControls', 'morph.sweepFrames', '全体に広がるまで（フレーム）', 'range', [0, 72, 1], 'forms'],
+  ['morphControls', 'morph.flicker', '変わる前にバラバラに入れ替わる（フレーム）', 'range', [0, 24, 1], 'forms'],
+  ['morphControls', 'morph.hold', '形の入れ替わり（何コマ打ち）', 'range', [1, 4, 1], 'forms'],
+  ['morphControls', 'render.step', '動きのコマ打ち（1 = なめらか）', 'range', [1, 4, 1], 'none'],
+  ['morphControls', 'transition.enabled', 'トランジション（画面いっぱいに物が来る）', 'checkbox', null, 'forms'],
+  ['morphControls', 'transition.frame', '画面が埋まるフレーム', 'number', null, 'forms'],
+  ['morphControls', 'transition.form', '飛んでくる物', 'select', [['mix', 'いろいろ'], ['planet', '惑星'], ['mask', '仮面'], ['bone', '骨'], ['fish', '魚']], 'forms'],
+  ['morphControls', 'transition.count', '数', 'range', [10, 400, 5], 'forms'],
+  ['morphControls', 'transition.size', '大きさ', 'range', [0.3, 3, 0.05], 'forms'],
+  ['morphControls', 'transition.speed', '速さ (m/s)', 'range', [1, 20, 0.5], 'forms'],
+  ['morphControls', 'transition.spread', 'タイミングのばらつき（フレーム）', 'range', [0, 48, 1], 'forms'],
   ['envControls', 'environment.enabled', '背景を差し替える', 'checkbox', null, 'env'],
   ['envControls', 'environment.preset', '雰囲気', 'select', [['shallow', '明るい浅瀬'], ['deep', '深い海'], ['sunset', '夕方の海']], 'env'],
   ['envControls', 'environment.water.top', '水の色（上）', 'color', null, 'env'],
@@ -293,6 +310,8 @@ function onControl(el) {
   if (kind === 'cam') { if (cfg.fixedCamera.enabled || el.dataset.path === 'fixedCamera.enabled') { rebuildTrack(); scheduleSim(); } }
   else if (kind === SIM) scheduleSim();
   else if (kind === LOOK || kind === 'env') { view.applyConfig(cfg); redraw(); }
+  else if (kind === 'forms') { if (view.sim) { view.applyConfig(cfg); view.reset(); } redraw(); }
+  else if (kind === 'none') redraw();
   else if (kind === 'scale') { view.setScale(cfg.render.previewScale); redraw(); }
 }
 
@@ -511,15 +530,17 @@ $('exportBtn').onclick = async () => {
 };
 
 // 書き出すレイヤー。背景を差し替えるなら、背景（bg）と人に重ねる光（light）も
+// トランジションがオンなら、飛んでくる物だけの wave（次のカットへ切り替えるワイプのマット用）も
 function exportLayers() {
   const fish = cfg.layers.split ? ['front', 'back'] : ['all'];
-  if (!cfg.environment.enabled) return fish;
-  return ['bg', ...fish, ...(cfg.environment.caustics > 0 ? ['light'] : [])];
+  const wave = cfg.transition?.enabled ? ['wave'] : [];
+  if (!cfg.environment.enabled) return [...fish, ...wave];
+  return ['bg', ...fish, ...wave, ...(cfg.environment.caustics > 0 ? ['light'] : [])];
 }
 
 function frameName(layer, f) {
   const n = String(f).padStart(4, '0');
-  if (layer === 'bg' || layer === 'light') return `${layer}_${n}.png`;
+  if (layer === 'bg' || layer === 'light' || layer === 'wave') return `${layer}_${n}.png`;
   return `fish_${layer === 'all' ? '' : layer + '_'}${n}.png`;
 }
 
@@ -580,6 +601,7 @@ window.swarmApp = {
     return view.shownCanvas.toDataURL('image/png');
   },
   error: () => ($('status').className === 'err' ? $('status').textContent : null),
+  view,
 };
 async function blobToBase64(blob) {
   const buf = new Uint8Array(await blob.arrayBuffer());

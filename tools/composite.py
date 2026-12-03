@@ -9,9 +9,19 @@
     # 背景を海の中に差し替えたもの（bg_####.png があれば自動で差し替え）
     python tools/composite.py footage.mp4 --layers fish_png --matte matte --out check.mp4 --water "#5daebe"
 
+    # トランジションで次のカットへ（飛んでくる物が通ったところから次のカットに変わる）
+    python tools/composite.py shotA.mp4 --matte matteA --layers fish_png --out check.mp4 \
+        --next shotB.mp4 --next-matte matteB --wipe-out wipe
+
 重ねる順番（下から）:
     背景を差し替えないとき:  実写 → fish_back（人の形で隠す） → fish_front
     背景を差し替えるとき:    bg → fish_back → 人（実写を切り抜き、水中の色に寄せ、light を「スクリーン」） → fish_front
+
+トランジション（--next）: 魚の書き出しに wave_####.png（飛んでくる物だけ）があると、それが画面の --wipe-at
+（既定 3 割）を覆った瞬間から、物が「通ったところ」だけ次のカットに変わり、すき間は毎フレーム少しずつ広がって
+埋まる。切り替わりがいつも物の陰で起きるので、カットの変わり目が見えない。--wipe-out で、そのワイプのマット
+（白 = 次のカット）を PNG 連番で書き出せるので、Premiere / Resolve でトラックマットとして使える。
+次のカットの動画は、前のカットと同じフレーム番号（--start）から並べたもの。短ければ最後のフレームで止める。
 """
 
 import argparse
@@ -21,7 +31,7 @@ import subprocess
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 
 def probe(path):
@@ -45,6 +55,57 @@ def over(dst, src, hide=None):
     return dst * (1 - a) + src[..., :3] * a
 
 
+def dilate(a, r):
+    """白いところを r ピクセル広げる"""
+    if r < 1:
+        return a
+    out = a.copy()
+    for k in range(1, r + 1):
+        out[:, k:] = np.maximum(out[:, k:], a[:, :-k])
+        out[:, :-k] = np.maximum(out[:, :-k], a[:, k:])
+    a = out.copy()
+    for k in range(1, r + 1):
+        out[k:] = np.maximum(out[k:], a[:-k])
+        out[:-k] = np.maximum(out[:-k], a[k:])
+    return out
+
+
+def soften(a, radius):
+    im = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
+    return np.asarray(im.filter(ImageFilter.GaussianBlur(radius)), np.float32) / 255
+
+
+class Wipe:
+    """飛んでくる物（wave_####.png）が通ったところから次のカットに変わるマット"""
+
+    def __init__(self, size, at=0.3, grow=0.005, soft=0.006, limit=36):
+        self.w, self.h = size
+        self.at, self.limit = at, limit
+        self.grow = max(1, round(grow * self.w))
+        self.soft = soft * self.w
+        self.acc = None          # 次のカットにしたところ（0..1）
+        self.frames = 0          # 切り替え始めてからのフレーム数
+        self.done = False
+
+    def step(self, wave_alpha):
+        if self.done:
+            return np.ones((self.h, self.w, 1), np.float32)
+        cov = None if wave_alpha is None else np.clip((wave_alpha - 0.25) / 0.5, 0, 1)
+        if self.acc is None:
+            if cov is None or cov.mean() < self.at:
+                return np.zeros((self.h, self.w, 1), np.float32)
+            self.acc = cov
+        else:
+            self.acc = dilate(self.acc, self.grow)
+            if cov is not None:
+                self.acc = np.maximum(self.acc, cov)
+        self.frames += 1
+        if self.acc.min() > 0.995 or self.frames >= self.limit:
+            self.done = True
+            return np.ones((self.h, self.w, 1), np.float32)
+        return soften(self.acc, self.soft)[..., None]
+
+
 def hex_rgb(h):
     h = h.lstrip("#")
     return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255
@@ -60,6 +121,11 @@ def main():
     ap.add_argument("--water", default="#5daebe", help="背景を差し替えるとき、人を寄せる水の色")
     ap.add_argument("--light", type=float, default=0.35, help="人に重ねるゆらめく光の強さ（light_####.png）")
     ap.add_argument("--exposure", type=float, default=1.0, help="背景を差し替えるとき、人の明るさ（深い海なら 0.7 くらい）")
+    ap.add_argument("--next", help="トランジションの後の、次のカットの実写（wave_####.png が必要）")
+    ap.add_argument("--next-matte", help="次のカットの人のマットのフォルダ")
+    ap.add_argument("--wipe-at", type=float, default=0.3, help="飛んでくる物が画面のこの割合を覆ったら切り替え始める")
+    ap.add_argument("--wipe-grow", type=float, default=0.005, help="すき間を埋める速さ（1 フレームに画面の幅のこの割合）")
+    ap.add_argument("--wipe-out", help="ワイプのマット（白 = 次のカット）を書き出すフォルダ")
     args = ap.parse_args()
 
     w, h, rate = probe(args.plate)
@@ -70,6 +136,14 @@ def main():
                             "-r", rate, "-i", "-", "-i", args.plate, "-map", "0:v", "-map", "1:a?", "-shortest",
                             "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", args.out],
                            stdin=subprocess.PIPE)
+    nxt, wipe, nxt_frame = None, None, None
+    if args.next:
+        nw, nh, _ = probe(args.next)
+        nxt = subprocess.Popen(["ffmpeg", "-v", "error", "-i", args.next, "-vf", f"scale={w}:{h}", "-f", "rawvideo",
+                                "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+        wipe = Wipe(size, args.wipe_at, args.wipe_grow)
+        if args.wipe_out:
+            os.makedirs(args.wipe_out, exist_ok=True)
     water = hex_rgb(args.water)
     tint = (0.75 + 0.25 * water / max(water.max(), 1e-3)) * args.exposure     # 人を水の色に寄せる
     n = args.start - 1
@@ -85,6 +159,24 @@ def main():
         matte = None
         if args.matte and os.path.exists(os.path.join(args.matte, f"matte_{tag}.png")):
             matte = load_rgba(os.path.join(args.matte, f"matte_{tag}.png"), size)[..., :1]
+
+        if nxt is not None:
+            nbuf = nxt.stdout.read(frame_bytes)
+            if len(nbuf) == frame_bytes:
+                nxt_frame = np.frombuffer(nbuf, np.uint8).reshape(h, w, 3).astype(np.float32) / 255
+            wave = load_rgba(f(f"wave_{tag}.png"), size)[..., 3] if os.path.exists(f(f"wave_{tag}.png")) else None
+            mix = wipe.step(wave)
+            if args.wipe_out:
+                Image.fromarray((mix[..., 0] * 255 + 0.5).astype(np.uint8)).save(
+                    os.path.join(args.wipe_out, f"wipe_{tag}.png"))
+            if mix.max() > 0 and nxt_frame is not None:
+                plate = plate * (1 - mix) + nxt_frame * mix
+                nm = None
+                if args.next_matte and os.path.exists(os.path.join(args.next_matte, f"matte_{tag}.png")):
+                    nm = load_rgba(os.path.join(args.next_matte, f"matte_{tag}.png"), size)[..., :1]
+                if matte is not None or nm is not None:
+                    zero = np.zeros((h, w, 1), np.float32)
+                    matte = (zero if matte is None else matte) * (1 - mix) + (zero if nm is None else nm) * mix
 
         if os.path.exists(f(f"bg_{tag}.png")):
             if matte is None:
@@ -114,6 +206,9 @@ def main():
     dst.stdin.close()
     dst.wait()
     src.wait()
+    if nxt is not None:
+        nxt.stdout.close()
+        nxt.wait()
     print(f"\n完了: {args.out}")
 
 

@@ -196,6 +196,52 @@ python tools/composite.py footage.mp4 --layers fish_png --matte matte --out chec
 
 `fish_png` に `bg_####.png` があれば背景を差し替え、なければ実写の上に魚だけを重ねます。
 
+## 世界観: 魚を惑星・骨・仮面に変える／画面いっぱいのトランジション
+
+**変身** の欄で、群れの魚をフレームごとに別の形に変えられます。形はすべてこのページの中で作ったもの（実在の仮面などの写しではありません）。
+
+| 形 | 内容 |
+| --- | --- |
+| 魚 `fish` | Fish Kit の魚（元の姿） |
+| 惑星 `planet` | 模様・色・輪のある小さな星。ゆっくり自転する |
+| 骨 `bone` | 魚の骨格（頭・背骨・肋骨・ひれ）。泳ぐ向きのまま首を振る |
+| 仮面 `mask` | 民族の仮面ふうの面（8 種類）。いつもカメラの方を向いて、少し揺れる |
+| いろいろ `mix` | 上の形が魚ごとに混ざる（`morph.mix` に入れた形から選ぶ） |
+
+| 設定 | 内容 |
+| --- | --- |
+| 変身のキー | `[[フレーム, 形], …]`。例 `[[18,"planet"],[42,"bone"],[64,"mask"],[86,"mix"]]` = 18 で惑星、42 で骨、… |
+| 変身が進む向き | 左から・手前から・ばらばら など。画面の端から波のように変わっていく |
+| 全体に広がるまで | 端から端まで変わり終わるまでのフレーム数（0 = いっせい） |
+| 変わる前にバラバラに入れ替わる | 変わる直前の数フレーム、形がコマごとにランダムに入れ替わる（コマ送りの「チラつき」） |
+| 形の入れ替わり（何コマ打ち） | チラつきで形が変わる間隔。2 = 2 コマに 1 回 |
+| 動きのコマ打ち | 群れの動きを N コマごとに止める（ストップモーション風）。カメラは毎フレーム実写に合わせる。2 以上ではモーションブラーなし |
+
+**トランジション** をオンにすると、「画面が埋まるフレーム」に向けて惑星・仮面・骨・魚が奥から押し寄せ、
+画面を埋めてからカメラの横を抜けていきます。カット替えをこの陰に隠せます。
+
+書き出しには `wave_####.png`（飛んでくる物だけ）が加わります。これを使って、物が **通ったところだけ** 次のカットに
+変わるワイプを作れます（すき間は数フレームで広がって埋まるので、切り替わりがいつも物の陰で起きる）:
+
+```bash
+# shotA の上で群れを書き出し → 次のカット shotB へ。wipe/wipe_####.png（白 = 次のカット）も書き出す
+python tools/composite.py shotA.mp4 --matte matteA --layers fish_png --out check.mp4 \
+    --next shotB.mp4 --next-matte matteB --wipe-out wipe
+```
+
+Premiere / Resolve で仕上げるなら、shotA の上に shotB を置き、`wipe_####.png` を **トラックマット（輝度）** に、
+いちばん上に `fish_back`（人の形で隠す）と `fish_front` を重ねます。
+
+`config.js` に直接書くなら:
+
+```js
+morph: { keys: [[18, 'planet'], [42, 'bone'], [64, 'mask'], [86, 'mix']], mix: ['fish', 'planet', 'bone', 'mask'],
+         sweep: 'left', sweepFrames: 12, flicker: 6, hold: 2 },
+transition: { enabled: true, frame: 100, spread: 8, form: 'mix', mix: ['planet', 'mask', 'bone', 'fish'],
+              count: 90, size: 1.1, speed: 7 },
+render: { step: 2 },     // 2 コマ打ち
+```
+
 ## 5. 実写に重ねる
 
 **ffmpeg**（元の音声もそのまま残す。`-framerate` は実写と同じにする。29.97fps なら `30000/1001`）:
@@ -226,5 +272,6 @@ ffmpeg -i footage.mp4 -framerate 30 -start_number 1 -i fish_png/fish_%04d.png \
 | `swarm.js` | カメラの読み込み、群れのシミュレーション、描画 |
 | `config.js` | 設定の初期値 |
 | `environment.js` | 背景の差し替え（海の中: 水・砂・岩・海藻・光・漂う粒） |
+| `forms.js` | 変身の形（惑星・骨・仮面）をその場で作る |
 | `setup.py` | three.js と Fish Kit の魚をダウンロード（`vendor/`・`kit/` に入る） |
 | `render_headless.cjs` | ブラウザを開かずに PNG 連番を書き出す |

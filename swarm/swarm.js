@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { loadFish, createFish, FishActor, FISH } from './kit/fish-kit.js';
 import { Environment } from './environment.js';
+import { FormLibrary, FORMS } from './forms.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const ORIGIN = new THREE.Vector3();
@@ -562,6 +563,8 @@ export class SwarmView {
     this.scene.add(this.helpers);
     this.display = null;                       // ボケ・背景入りのプレビューを描く 2D キャンバス（index.html が渡す）
     this.env = new Environment();              // 背景の差し替え（海の中）
+    this.formSets = [];                        // 魚ごとの変身先（惑星・骨・仮面）
+    this.wave = [];                            // トランジションで画面いっぱいに飛んでくる物
     this.trackId = 0;
 
     this.fishGroup = new THREE.Group();
@@ -604,13 +607,16 @@ export class SwarmView {
     return d > 0 ? d : this.camera.position.distanceTo(CHEST);
   }
 
-  // layer（'all' | 'front' | 'back'）に入る魚なら 1
+  // layer（'all' | 'front' | 'back' | 'wave'）に入る物なら 1。'wave' はトランジションで飛んでくる物だけ
   layerMask(layer) {
-    const m = new Uint8Array(this.actors.length).fill(1);
-    if (layer === 'all') return m;
-    const split = this.splitDistance();
-    this.actors.forEach((a, i) => {
-      const near = a.object.position.distanceTo(this.camera.position) < split;
+    const items = this.items();
+    const m = new Uint8Array(items.length);
+    const split = layer === 'all' || layer === 'wave' ? 0 : this.splitDistance();
+    items.forEach((o, i) => {
+      if (!this.itemActive(i)) return;
+      if (layer === 'wave') { m[i] = i >= this.actors.length ? 1 : 0; return; }
+      if (layer === 'all') { m[i] = 1; return; }
+      const near = o.position.distanceTo(this.camera.position) < split;
       m[i] = (layer === 'front') === near ? 1 : 0;
     });
     return m;
@@ -640,7 +646,8 @@ export class SwarmView {
   // ピントのボケ（被写界深度）: 魚をボケの大きさごとの「層」に分ける。奥の層から順に並べて返す。
   // 戻り値: { slice: Int16Array（魚ごとの層の番号, -1 = 描かない）, blurs: [層ごとのぼかし px] }
   dofSlices(mask) {
-    const n = this.actors.length;
+    const items = this.items();
+    const n = items.length;
     const slice = new Int16Array(n).fill(-1);
     if (!this.dofOn()) {
       for (let i = 0; i < n; i++) if (mask[i]) slice[i] = 0;
@@ -653,7 +660,7 @@ export class SwarmView {
     const lv = new Int16Array(n);
     for (let i = 0; i < n; i++) {
       if (!mask[i]) continue;
-      const s2 = Math.max(-v.copy(this.actors[i].object.position).applyMatrix4(cam.matrixWorldInverse).z, 0.05);
+      const s2 = Math.max(-v.copy(items[i].position).applyMatrix4(cam.matrixWorldInverse).z, 0.05);
       const c = k * Math.abs(s2 - s1) / s2;                                  // ボケの直径 (px)
       const level = c < 1.2 ? 0 : Math.min(Math.round(Math.log(c / 1.2) / Math.log(1.55)) + 1, 14);
       lv[i] = level === 0 ? 0 : (s2 < s1 ? -level : level);                  // マイナス = ピントより手前
@@ -674,6 +681,7 @@ export class SwarmView {
 
   // 今のポーズで layer を描き、ctx（2D）に置く。
   //   'all' | 'front' | 'back': 魚（ボケがオンなら層ごとに描いてぼかして重ねる）。背景がオンなら手前の漂う粒も
+  //   'wave':  トランジションで飛んでくる物だけ（次のカットへ切り替える形 = ワイプのマットに使う）
   //   'bg':    背景（水・地面・岩・海藻・光の筋・奥の漂う粒）
   //   'light': 人に重ねるゆらめく光（黒地に白）
   drawLayer(frame, layer, ctx, withHelpers = false, clear = true) {
@@ -702,6 +710,7 @@ export class SwarmView {
       }
       return;
     }
+    const items = this.items();
     const { slice, blurs } = this.dofSlices(this.layerMask(layer));
     const floor = this.shadowFloor.visible;
     const helpers = this.helpers.visible;
@@ -709,20 +718,20 @@ export class SwarmView {
     try {
       for (let s = 0; s < blurs.length; s++) {
         let any = false;
-        this.actors.forEach((a, i) => { a.object.visible = slice[i] === s; any ||= slice[i] === s; });
+        items.forEach((o, i) => { o.visible = slice[i] === s; any ||= slice[i] === s; });
         if (!any) continue;
-        this.shadowFloor.visible = floor && layer !== 'back';
+        this.shadowFloor.visible = floor && layer !== 'back' && layer !== 'wave';
         this.renderer.render(this.scene, this.camera);
         ctx.filter = blurs[s] > 0.3 ? `blur(${blurs[s].toFixed(2)}px)` : 'none';
         ctx.drawImage(this.canvas, 0, 0, w, h);
       }
       ctx.filter = 'none';
-      if (env && layer !== 'back' && env.setSnow(this.camera, w, 0, this.splitDistance(), this.dofOn() ? this.dofParams() : null)) {
+      if (env && layer !== 'back' && layer !== 'wave' && env.setSnow(this.camera, w, 0, this.splitDistance(), this.dofOn() ? this.dofParams() : null)) {
         this.renderer.render(env.snowScene, this.camera);
         ctx.drawImage(this.canvas, 0, 0, w, h);
       }
       if (withHelpers && helpers) {
-        for (const a of this.actors) a.object.visible = false;
+        for (const o of items) o.visible = false;
         this.shadowFloor.visible = false;
         this.helpers.visible = true;
         this.renderer.render(this.scene, this.camera);
@@ -730,7 +739,7 @@ export class SwarmView {
       }
     } finally {
       ctx.filter = 'none';
-      for (const a of this.actors) a.object.visible = true;
+      items.forEach((o, i) => { o.visible = this.itemActive(i); });
       this.shadowFloor.visible = floor;
       this.helpers.visible = helpers;
     }
@@ -799,6 +808,7 @@ export class SwarmView {
   }
 
   reset() {
+    for (const s of this.formSets ?? []) s.group.removeFromParent();     // 共有の形は捨てない
     for (const a of this.actors) { this.fishGroup.remove(a.object); a.dispose?.(); }
     const sim = this.sim;
     const saved = Math.random;
@@ -816,6 +826,8 @@ export class SwarmView {
     } finally {
       Math.random = saved;
     }
+    this.buildForms();
+    this.buildWave();
     // ウォームアップ（尾の振りなどをばらけさせる）
     this.frame = sim.start;
     this.pose(sim.start);
@@ -845,6 +857,207 @@ export class SwarmView {
       a.drive.speed = sim.spd[ia] + (sim.spd[ib] - sim.spd[ia]) * tt;
       a.drive.turnRate = sim.turn[ia] + (sim.turn[ib] - sim.turn[ia]) * tt;
     }
+    if (this.formSets.length) this.applyForms(frame);
+    if (this.wave.length) this.poseWave(frame);
+  }
+
+  // 描く物の一覧（魚と、トランジションで飛んでくる物）。手前／奥・ボケの振り分けはこの順番で行う
+  items() {
+    if (!this.wave.length) return this._fishObjs ?? (this._fishObjs = this.actors.map((a) => a.object));
+    return this._items ?? (this._items = [...this.actors.map((a) => a.object), ...this.wave.map((w) => w.object)]);
+  }
+
+  itemActive(i) {
+    return i < this.actors.length || this.wave[i - this.actors.length].active;
+  }
+
+  // ------------------------------------------------------------------ 変身（魚 → 惑星・骨・仮面）
+  formsUsed() {
+    const keys = this.cfg.morph?.keys ?? [];
+    return keys.some((k) => k[1] !== 'fish') || !!this.cfg.transition?.enabled;
+  }
+
+  buildForms() {
+    this.formSets = [];
+    this._fishObjs = null;
+    this._items = null;
+    if (!this.formsUsed()) return;
+    this.formLib = this.formLib ?? new FormLibrary(1);
+    const sim = this.sim;
+    const rng = mulberry32(this.cfg.seed * 4111 + 3);
+    const mixOf = this.cfg.morph.mix?.length ? this.cfg.morph.mix : FORMS;
+    this.formSets = this.actors.map((a, i) => {
+      const set = this.formLib.instance(rng, sim.fish[i].lengthCm / 100);
+      set.fishParts = [...a.object.children];
+      set.mixForm = mixOf[Math.floor(rng() * mixOf.length)];
+      set.current = 'fish';
+      a.object.add(set.group);
+      return set;
+    });
+    // 切り替わりの遅れ（画面の左から順に、など）: 真ん中のフレームでの見え方で決める
+    const M = this.cfg.morph;
+    const cam = new THREE.PerspectiveCamera();
+    const mid = Math.round(sim.start + (sim.frames - 1) / 2);
+    this.track.apply(cam, Math.min(Math.max(mid, this.track.start), this.track.end));
+    const fi = mid - sim.start;
+    const v = new THREE.Vector3();
+    const dist = [];
+    this.morphDelay = new Float32Array(sim.n);
+    for (let i = 0; i < sim.n; i++) {
+      v.fromArray(sim.pos, (fi * sim.n + i) * 3);
+      dist.push(v.distanceTo(cam.position));
+      const ndc = v.clone().project(cam);
+      let t = 0;
+      if (M.sweep === 'left') t = (ndc.x + 1) / 2;
+      else if (M.sweep === 'right') t = (1 - ndc.x) / 2;
+      else if (M.sweep === 'up') t = (1 - ndc.y) / 2;
+      else if (M.sweep === 'down') t = (ndc.y + 1) / 2;
+      else if (M.sweep === 'random') t = rng();
+      this.morphDelay[i] = THREE.MathUtils.clamp(t, 0, 1) * M.sweepFrames;
+    }
+    if (M.sweep === 'near' || M.sweep === 'far') {
+      const order = dist.map((d, i) => [d, i]).sort((a, b) => a[0] - b[0]);
+      order.forEach(([, i], r) => {
+        const t = r / Math.max(order.length - 1, 1);
+        this.morphDelay[i] = (M.sweep === 'near' ? t : 1 - t) * M.sweepFrames;
+      });
+    }
+  }
+
+  // 魚 i のフレーム fq（コマ打ち済み）での形
+  formAt(i, fq) {
+    const M = this.cfg.morph;
+    const keys = M.keys ?? [];
+    const t = fq - this.morphDelay[i];
+    let k = -1;
+    for (let j = 0; j < keys.length; j++) if (keys[j][0] <= t) k = j;
+    const next = keys[k + 1];
+    if (next && M.flicker > 0 && t >= next[0] - M.flicker) {
+      // 切り替わる直前は、形がコマごとにバラバラに入れ替わる
+      let h = Math.imul(i + 1, 2654435761) ^ Math.imul(Math.floor(fq) + 977, 2246822519);
+      h = Math.imul(h ^ (h >>> 15), 2246822519);
+      h ^= h >>> 13;
+      return FORMS[(h >>> 0) % FORMS.length];
+    }
+    if (k < 0) return 'fish';
+    const name = keys[k][1];
+    return name === 'mix' ? this.formSets[i].mixForm : name;
+  }
+
+  applyForms(frame) {
+    const M = this.cfg.morph;
+    const hold = Math.max(1, Math.round(M.hold || 1));
+    const fq = Math.floor(Math.round(frame * 1000) / 1000 / hold) * hold;
+    const time = (frame - this.track.start) / this.track.fps;
+    const camPos = this.track.sample(frame, this._camS ?? (this._camS = {})).position;
+    for (let i = 0; i < this.formSets.length; i++) {
+      const set = this.formSets[i];
+      const form = this.formAt(i, fq);
+      if (form !== set.current) {
+        set.current = form;
+        const fish = form === 'fish';
+        for (const p of set.fishParts) p.visible = fish;
+        set.group.visible = !fish;
+        set.planet.visible = form === 'planet';
+        set.bone.visible = form === 'bone';
+        set.mask.visible = form === 'mask';
+      }
+      this.animateForm(set, form, time, i, camPos, this.actors[i].object);
+    }
+  }
+
+  animateForm(set, form, time, i, camPos, root) {
+    if (form === 'planet') set.planet.userData.ball.rotation.y = time * set.planet.userData.spin;
+    else if (form === 'bone') set.bone.rotation.y = Math.sin(time * 7 + i) * 0.12;
+    else if (form === 'mask') {
+      root.updateMatrixWorld();
+      set.mask.lookAt(camPos);
+      set.mask.rotateZ(Math.sin(time * 1.4 + set.mask.userData.wobble) * 0.18);
+    }
+  }
+
+  // ------------------------------------------------------------------ トランジション（画面いっぱいに物が来る）
+  buildWave() {
+    for (const w of this.wave ?? []) {
+      if (w.set) w.set.group.removeFromParent();
+      w.object.removeFromParent();
+      w.actor?.dispose?.();
+    }
+    this.wave = [];
+    this._items = null;
+    const T = this.cfg.transition;
+    if (!T?.enabled) return;
+    this.formLib = this.formLib ?? new FormLibrary(1);
+    if (!this.waveGroup) { this.waveGroup = new THREE.Group(); this.scene.add(this.waveGroup); }
+    const rng = mulberry32(this.cfg.seed * 313 + 17);
+    const tr = this.track;
+    const aspect = tr.width / tr.height;
+    const cols = Math.max(2, Math.round(Math.sqrt(T.count * aspect)));
+    const rows = Math.max(2, Math.round(T.count / cols));
+    const cell = 2.3 / cols;
+    const kinds = T.form === 'mix' ? (T.mix?.length ? T.mix : FORMS) : [T.form];
+    const ids = [...new Set(this.sim.fish.map((f) => f.id))];
+    const cs = {};
+    const right = new THREE.Vector3(), up = new THREE.Vector3(), fwd = new THREE.Vector3();
+    const saved = Math.random;
+    try {
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = -1.15 + (c + 0.5 + (rng() - 0.5) * 0.9) * cell;
+          const y = -1.15 + (r + 0.5 + (rng() - 0.5) * 0.9) * (2.3 / rows);
+          const d = 0.7 + Math.pow(rng(), 1.4) * 3.5;
+          const Ti = T.frame + (rng() - 0.5) * T.spread;
+          tr.sample(Math.min(Math.max(Ti, tr.start), tr.end), cs);
+          const tanV = Math.tan(THREE.MathUtils.degToRad(cs.fov) / 2), tanH = tanV * aspect;
+          right.set(1, 0, 0).applyQuaternion(cs.quaternion);
+          up.set(0, 1, 0).applyQuaternion(cs.quaternion);
+          fwd.set(0, 0, -1).applyQuaternion(cs.quaternion);
+          const posT = cs.position.clone().addScaledVector(fwd, d).addScaledVector(right, x * d * tanH).addScaledVector(up, y * d * tanV);
+          const len = cell * d * tanH * 1.7 * T.size * (0.8 + rng() * 0.4);
+          const vel = fwd.clone().multiplyScalar(-1).addScaledVector(right, x * 0.35).addScaledVector(up, y * 0.35)
+            .normalize().multiplyScalar(T.speed * (0.85 + rng() * 0.3));
+          const kind = kinds[Math.floor(rng() * kinds.length)];
+          const w = { Ti, posT, vel, kind, active: false, rng: mulberry32(Math.floor(rng() * 1e9)) };
+          if (kind === 'fish') {
+            Math.random = w.rng;
+            w.actor = createFish(ids[Math.floor(rng() * ids.length)], len * 100);
+            w.actor.drive = { speed: T.speed, turnRate: 0 };
+            w.object = w.actor.object;
+          } else {
+            w.set = this.formLib.instance(rng, len);
+            w.set.group.visible = true;
+            w.set[kind].visible = true;
+            w.object = new THREE.Group();
+            w.object.add(w.set.group);
+          }
+          w.i = this.wave.length;
+          this.waveGroup.add(w.object);
+          this.wave.push(w);
+        }
+      }
+    } finally {
+      Math.random = saved;
+    }
+  }
+
+  poseWave(frame) {
+    const fps = this.track.fps;
+    const time = (frame - this.track.start) / fps;
+    const camPos = this.track.sample(frame, this._camW ?? (this._camW = {})).position;
+    const tgt = this._tgt ?? (this._tgt = new THREE.Vector3());
+    for (const w of this.wave) {
+      const dt = (frame - w.Ti) / fps;
+      w.active = dt > -6 && dt < 1.5;
+      w.object.visible = w.active;
+      if (!w.active) { w.object.position.set(0, -1e4, 0); continue; }
+      w.object.position.copy(w.posT).addScaledVector(w.vel, dt);
+      if (w.kind === 'fish' || w.kind === 'bone') {
+        w.object.lookAt(tgt.copy(w.object.position).add(w.vel));
+      } else {
+        w.object.quaternion.identity();
+        this.animateForm(w.set, w.kind, time, w.i, camPos, w.object);
+      }
+    }
   }
 
   updateActors(dt) {
@@ -853,6 +1066,11 @@ export class SwarmView {
       for (let i = 0; i < this.actors.length; i++) {
         Math.random = this.rngs[i];
         this.actors[i].update(dt);
+      }
+      for (const w of this.wave ?? []) {
+        if (!w.actor) continue;
+        Math.random = w.rng;
+        w.actor.update(dt);
       }
     } finally {
       Math.random = saved;
@@ -876,8 +1094,14 @@ export class SwarmView {
   }
 
   // プレビュー。ボケがオンなら、display（2D キャンバス）に仕上がりを描いて、WebGL のキャンバスと入れ替える
+  // コマ打ち（render.step コマごとに動かす。カメラは毎フレーム実写に合わせる）
+  heldFrame(frame) {
+    const n = Math.max(1, Math.round(this.cfg.render.step || 1));
+    return n === 1 ? frame : this.track.start + Math.floor((frame - this.track.start) / n) * n;
+  }
+
   showFrame(frame) {
-    this.stepTo(frame);
+    this.stepTo(this.heldFrame(frame));
     const d = this.display;
     if (d && (this.dofOn() || this.envOn())) {
       if (d.width !== this.canvas.width || d.height !== this.canvas.height) {
@@ -904,7 +1128,8 @@ export class SwarmView {
   // 書き出し用: フルサイズ・補助線なし・モーションブラー付きで 1 フレーム描いて PNG の Blob を返す。
   // layers: ['all'] か ['front', 'back']（手前と奥を別々の PNG に）。戻り値は { layer: Blob }
   async exportFrame(frame, layers = ['all']) {
-    const samples = Math.max(0, Math.round(this.cfg.render.motionBlur));
+    const step = Math.max(1, Math.round(this.cfg.render.step || 1));
+    const samples = step > 1 ? 0 : Math.max(0, Math.round(this.cfg.render.motionBlur));   // コマ打ちならブラーなし
     const shutter = THREE.MathUtils.clamp(this.cfg.render.shutter, 0.01, 1);
     if (this.scale !== 1) this.setScale(1);
     const newCanvas = () => Object.assign(document.createElement('canvas'), { width: this.canvas.width, height: this.canvas.height });
@@ -915,7 +1140,7 @@ export class SwarmView {
     }
     const out = {};
     if (samples < 2) {
-      this.stepTo(frame);
+      this.stepTo(this.heldFrame(frame));
       for (const layer of layers) this.drawLayer(frame, layer, accs[layer].ctx);
     } else {
       // フレーム frame-shutter 〜 frame の間を samples 回に分けて描き、平均する
