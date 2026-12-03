@@ -72,6 +72,12 @@
       <input id="plateOpacity" type="range" min="0" max="1" step="0.05" value="1"></label>
     <label class="check"><input id="showGrid" type="checkbox" checked> 床のグリッド（合わせ確認用）</label>
     <label class="check"><input id="showPoints" type="checkbox" checked> 追跡点（黄色の点）</label>
+    <label class="check"><input id="showPeople" type="checkbox"> 身長 1.7m の目安（ピンク）</label>
+    <details id="fixedBox">
+      <summary>固定カメラ（三脚のカット）</summary>
+      <p class="sub">カメラが動かないカットは、トラッキングの代わりにここで合わせます。実写を読み込み、ピンクの目安が実写の人と同じ大きさ・位置に見えるように調整してください。</p>
+      <div id="fixedControls"></div>
+    </details>
 
     <h2>群れ</h2>
     <div id="controls"></div>
@@ -167,10 +173,20 @@ const CONTROLS = [
   ['lightControls', 'light.rim.intensity', '輪郭の光', 'range', [0, 4, 0.05], LOOK],
   ['lightControls', 'shadow.enabled', '床に影を落とす', 'checkbox', null, LOOK],
   ['lightControls', 'shadow.opacity', '影の濃さ', 'range', [0, 1, 0.05], LOOK],
+  ['fixedControls', 'fixedCamera.enabled', '固定カメラを使う', 'checkbox', null, 'cam'],
+  ['fixedControls', 'fixedCamera.camHeight', 'カメラの高さ (m)', 'range', [0.1, 5, 0.05], 'cam'],
+  ['fixedControls', 'fixedCamera.tiltDeg', '下向きの角度 (°)', 'range', [-30, 60, 0.5], 'cam'],
+  ['fixedControls', 'fixedCamera.focal35', '焦点距離（35mm 換算）', 'range', [12, 200, 1], 'cam'],
+  ['fixedControls', 'fixedCamera.distance', '人までの距離 (m)', 'range', [1, 40, 0.1], 'cam'],
+  ['fixedControls', 'fixedCamera.panDeg', '左右の向き (°)', 'range', [-45, 45, 0.5], 'cam'],
+  ['fixedControls', 'fixedCamera.seconds', '長さ（秒）', 'range', [1, 60, 0.1], 'cam'],
+  ['fixedControls', 'fixedCamera.fps', 'フレームレート', 'select', [['23.976', '23.976'], ['24', '24'], ['25', '25'], ['29.97', '29.97'], ['30', '30'], ['50', '50'], ['59.94', '59.94'], ['60', '60']], 'cam'],
   ['renderControls', 'render.motionBlur', 'モーションブラー（サンプル数, 0=なし）', 'range', [0, 16, 1], 'none'],
   ['renderControls', 'render.shutter', 'シャッター（0.5 = 180°）', 'range', [0.05, 1, 0.05], 'none'],
   ['renderControls', 'render.softFins', 'ひれを半透明に', 'checkbox', null, SIM],
   ['renderControls', 'render.previewScale', 'プレビューの解像度', 'range', [0.25, 1, 0.05], 'scale'],
+  ['renderControls', 'layers.split', '手前と奥に分けて書き出す（人の後ろを通す用）', 'checkbox', null, 'none'],
+  ['renderControls', 'layers.distance', '分け目の距離 (m, 0=人の位置)', 'range', [0, 40, 0.1], 'none'],
 ];
 
 function buildControls() {
@@ -218,12 +234,14 @@ function syncControls() {
 
 function onControl(el) {
   const t = el.dataset.type;
-  const v = t === 'checkbox' ? el.checked : t === 'select' ? el.value : Number(el.value);
+  const numeric = t === 'select' && el.dataset.path === 'fixedCamera.fps';
+  const v = t === 'checkbox' ? el.checked : t === 'select' && !numeric ? el.value : Number(el.value);
   setPath(cfg, el.dataset.path, v);
   syncControls();
   store();
   const kind = el.dataset.kind;
-  if (kind === SIM) scheduleSim();
+  if (kind === 'cam') { if (cfg.fixedCamera.enabled || el.dataset.path === 'fixedCamera.enabled') { rebuildTrack(); scheduleSim(); } }
+  else if (kind === SIM) scheduleSim();
   else if (kind === LOOK) { view.applyConfig(cfg); redraw(); }
   else if (kind === 'scale') { view.setScale(cfg.render.previewScale); redraw(); }
 }
@@ -295,11 +313,22 @@ function setTrack(t) {
   $('stage').style.width = `min(100%, calc((100vh - 120px) * ${track.width / track.height}))`;
   $('frameSlider').min = track.start;
   $('frameSlider').max = track.end;
-  $('cameraInfo').textContent = track.isDemo
-    ? 'カメラ: デモ用（tracking_composite.py で書き出した JSON を開いてください）'
-    : `カメラ: ${track.width}×${track.height}, ${track.fps.toFixed(3)}fps, フレーム ${track.start}–${track.end}, 追跡点 ${track.points.length}`;
-  setFrame(track.start);
-  view.setHelpers({ grid: $('showGrid').checked, points: $('showPoints').checked });
+  $('cameraInfo').textContent = track.isFixed
+    ? `カメラ: 固定（${track.width}×${track.height}, ${track.fps}fps, ${track.count} フレーム）`
+    : track.isDemo
+      ? 'カメラ: デモ用（tracking_composite.py で書き出した JSON を開くか、固定カメラを使ってください）'
+      : `カメラ: ${track.width}×${track.height}, ${track.fps.toFixed(3)}fps, フレーム ${track.start}–${track.end}, 追跡点 ${track.points.length}`;
+  setFrame(Math.min(Math.max(frame, track.start), track.end));
+  setHelpers();
+}
+
+// カメラ JSON で読んだトラック（なければデモ）。固定カメラがオンならそちらを使う
+let jsonTrack = null;
+function rebuildTrack() {
+  setTrack(cfg.fixedCamera.enabled ? CameraTrack.fixed(cfg.fixedCamera) : (jsonTrack ?? CameraTrack.demo()));
+}
+function setHelpers() {
+  view.setHelpers({ grid: $('showGrid').checked, points: $('showPoints').checked, people: $('showPeople').checked });
 }
 
 $('frameSlider').addEventListener('input', (e) => {
@@ -307,8 +336,8 @@ $('frameSlider').addEventListener('input', (e) => {
   seekPlate();
   redraw();
 });
-$('showGrid').onchange = $('showPoints').onchange = () => {
-  view.setHelpers({ grid: $('showGrid').checked, points: $('showPoints').checked });
+$('showGrid').onchange = $('showPoints').onchange = $('showPeople').onchange = () => {
+  setHelpers();
   redraw();
 };
 
@@ -322,7 +351,17 @@ $('plateFile').onchange = (e) => {
   const f = e.target.files[0];
   if (!f) return;
   plate.src = URL.createObjectURL(f);
-  plate.addEventListener('loadeddata', seekPlate, { once: true });
+  plate.addEventListener('loadeddata', () => {
+    // 固定カメラなら、解像度と長さを実写に合わせる
+    const fc = cfg.fixedCamera;
+    if (fc.enabled && plate.videoWidth) {
+      fc.width = plate.videoWidth;
+      fc.height = plate.videoHeight;
+      fc.seconds = Math.round(plate.duration * 100) / 100;
+      store(); syncControls(); rebuildTrack(); runSim();
+    }
+    seekPlate();
+  }, { once: true });
 };
 $('plateOpacity').oninput = (e) => {
   plate.style.opacity = e.target.value;
@@ -368,7 +407,10 @@ $('cameraFile').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   try {
-    setTrack(new CameraTrack(JSON.parse(await f.text())));
+    jsonTrack = new CameraTrack(JSON.parse(await f.text()));
+    cfg.fixedCamera.enabled = false;
+    store(); syncControls();
+    rebuildTrack();
     runSim();
   } catch (err) {
     status(`カメラ JSON を読めませんでした: ${err.message}`, 'err');
@@ -390,19 +432,22 @@ $('exportBtn').onclick = async () => {
   $('playBtn').textContent = '▶ 再生';
   $('exportBtn').textContent = '書き出しを止める';
   const t0 = performance.now();
+  const layers = cfg.layers.split ? ['front', 'back'] : ['all'];
   try {
     for (let f = track.start; f <= track.end && exporting; f++) {
-      const blob = await view.exportFrame(f);
-      const fh = await dir.getFileHandle(`fish_${String(f).padStart(4, '0')}.png`, { create: true });
-      const w = await fh.createWritable();
-      await w.write(blob);
-      await w.close();
+      const blobs = await view.exportFrame(f, layers);
+      for (const [layer, blob] of Object.entries(blobs)) {
+        const fh = await dir.getFileHandle(frameName(layer, f), { create: true });
+        const w = await fh.createWritable();
+        await w.write(blob);
+        await w.close();
+      }
       const done = f - track.start + 1;
       const eta = ((performance.now() - t0) / done) * (track.count - done) / 1000;
       status(`書き出し中 ${done} / ${track.count}（残り 約 ${Math.ceil(eta)} 秒）`);
       setFrame(f);
     }
-    status(exporting ? `書き出し完了: fish_${String(track.start).padStart(4, '0')}.png 〜 fish_${String(track.end).padStart(4, '0')}.png` : '書き出しを止めました');
+    status(exporting ? `書き出し完了: ${layers.map((l) => `${frameName(l, track.start)} 〜 ${frameName(l, track.end)}`).join(' / ')}` : '書き出しを止めました');
   } catch (err) {
     console.error(err);
     status(`書き出しに失敗しました: ${err.message}`, 'err');
@@ -413,6 +458,10 @@ $('exportBtn').onclick = async () => {
     redraw();
   }
 };
+
+function frameName(layer, f) {
+  return `fish_${layer === 'all' ? '' : layer + '_'}${String(f).padStart(4, '0')}.png`;
+}
 
 // ---------------------------------------------------------------------- 設定の保存・読み込み
 $('saveSettings').onclick = () => {
@@ -425,11 +474,11 @@ $('loadSettings').onchange = async (e) => {
   const f = e.target.files[0];
   if (!f) return;
   cfg = deepMerge(CONFIG, JSON.parse(await f.text()));
-  store(); syncControls(); buildSpecies(); runSim();
+  store(); syncControls(); buildSpecies(); rebuildTrack(); runSim();
 };
 $('resetSettings').onclick = () => {
   cfg = deepMerge(CONFIG);
-  store(); syncControls(); buildSpecies(); runSim();
+  store(); syncControls(); buildSpecies(); rebuildTrack(); runSim();
 };
 
 // ---------------------------------------------------------------------- 起動
@@ -438,7 +487,12 @@ syncControls();
 view.applyConfig(cfg);
 try {
   const camUrl = params.get('camera');
-  setTrack(camUrl ? new CameraTrack(await (await fetch(camUrl)).json()) : CameraTrack.demo());
+  if (camUrl) {
+    jsonTrack = new CameraTrack(await (await fetch(camUrl)).json());
+    cfg.fixedCamera.enabled = false;
+  }
+  if (cfg.fixedCamera.enabled) $('fixedBox').open = true;
+  rebuildTrack();
   status('魚を読み込み中…');
   available = await loadAvailableFish('./kit/');
   buildSpecies();
@@ -450,10 +504,20 @@ try {
 
 // ヘッドレス書き出し（render_headless.cjs）用
 window.swarmApp = {
-  info: () => ({ start: track.start, end: track.end, width: track.width, height: track.height, fps: track.fps, fish: view.sim?.n ?? 0 }),
+  info: () => ({ start: track.start, end: track.end, width: track.width, height: track.height, fps: track.fps,
+    fish: view.sim?.n ?? 0, layers: cfg.layers.split ? ['front', 'back'] : ['all'] }),
+  // { ファイル名: base64 PNG }
   async exportFrame(f) {
-    const blob = await view.exportFrame(f);
-    return new Uint8Array(await blob.arrayBuffer()).toBase64?.() ?? await blobToBase64(blob);
+    const blobs = await view.exportFrame(f, cfg.layers.split ? ['front', 'back'] : ['all']);
+    const out = {};
+    for (const [layer, blob] of Object.entries(blobs)) out[frameName(layer, f)] = await blobToBase64(blob);
+    return out;
+  },
+  // プレビュー（補助線・実写なし）を PNG で返す（確認用）
+  preview(f, helpers = true) {
+    view.setHelpers({ grid: helpers, points: helpers, people: helpers });
+    setFrame(f); redraw();
+    return view.canvas.toDataURL('image/png');
   },
   error: () => ($('status').className === 'err' ? $('status').textContent : null),
 };

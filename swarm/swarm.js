@@ -89,6 +89,28 @@ export class CameraTrack {
     });
   }
 
+  // 三脚で固定したカット用: トラッキングせず、高さ・下向きの角度・焦点距離からカメラを作る。
+  // 原点（床の上）はカメラの正面 distance m の位置（人が立っている位置に合わせる）。
+  static fixed({ width = 1920, height = 1080, fps = 24, seconds = 5, camHeight = 1.3, tiltDeg = 5,
+    focal35 = 35, distance = 8, panDeg = 0 } = {}) {
+    const hfov = 2 * Math.atan(18 / focal35);
+    const vfov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) * height / width));
+    const cam = new THREE.Object3D();
+    cam.position.set(0, camHeight, distance);
+    cam.rotation.set(THREE.MathUtils.degToRad(-tiltDeg), THREE.MathUtils.degToRad(panDeg), 0, 'YXZ');
+    cam.updateMatrixWorld();
+    const n = Math.max(1, Math.round(fps * seconds));
+    const frames = [];
+    for (let i = 0; i < n; i++) {
+      frames.push({ frame: i + 1, position: cam.position.toArray(), quaternion: cam.quaternion.toArray(), fov: vfov });
+    }
+    const t = new CameraTrack({
+      format: 'trackcomp-camera', fps, frame_start: 1, frame_end: n, resolution: [width, height], frames,
+    });
+    t.isFixed = true;
+    return t;
+  }
+
   get count() { return this.end - this.start + 1; }
 
   // 小数フレームも OK（モーションブラー用に補間する）
@@ -426,7 +448,17 @@ export class SwarmView {
     this.grid.material.transparent = true;
     this.grid.material.opacity = 0.5;
     this.helpers.add(this.grid);
+    // 身長 1.7m の目安（原点と左右 1.5m）: 実写の人と大きさを比べてカメラを合わせる
+    this.people = new THREE.Group();
+    const body = new THREE.MeshBasicMaterial({ color: 0xff3fa4, transparent: true, opacity: 0.45, depthWrite: false });
+    for (const x of [-1.5, 0, 1.5]) {
+      const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.3, 4, 12), body);
+      m.position.set(x, 0.85, 0);
+      this.people.add(m);
+    }
+    this.helpers.add(this.people);
     this.scene.add(this.helpers);
+    this.layer = 'all';                        // 'all' | 'front' | 'back'（手前と奥に分けて書き出す）
 
     this.fishGroup = new THREE.Group();
     this.scene.add(this.fishGroup);
@@ -455,9 +487,28 @@ export class SwarmView {
     this.renderer.setSize(Math.round(this.track.width * scale), Math.round(this.track.height * scale), false);
   }
 
-  setHelpers({ grid, points }) {
+  setHelpers({ grid, points, people }) {
     this.grid.visible = !!grid;
+    this.people.visible = !!people;
     if (this.points) this.points.visible = !!points;
+  }
+
+  // 手前／奥の分け目: カメラから原点（人の胸の高さ）までの距離。layers.distance > 0 ならその距離
+  splitDistance() {
+    const d = this.cfg.layers?.distance;
+    return d > 0 ? d : this.camera.position.distanceTo(this._chest ?? (this._chest = new THREE.Vector3(0, 1.0, 0)));
+  }
+
+  applyLayer() {
+    if (this.layer === 'all') {
+      for (const a of this.actors) a.object.visible = true;
+      return;
+    }
+    const split = this.splitDistance();
+    for (const a of this.actors) {
+      const near = a.object.position.distanceTo(this.camera.position) < split;
+      a.object.visible = this.layer === 'front' ? near : !near;
+    }
   }
 
   applyConfig(cfg) {
@@ -579,6 +630,7 @@ export class SwarmView {
 
   render(frame) {
     this.track.apply(this.camera, frame, this.scale);
+    this.applyLayer();
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -587,27 +639,39 @@ export class SwarmView {
     this.render(frame);
   }
 
-  // 書き出し用: フルサイズ・補助線なし・モーションブラー付きで 1 フレーム描いて PNG の Blob を返す
-  async exportFrame(frame) {
+  // 書き出し用: フルサイズ・補助線なし・モーションブラー付きで 1 フレーム描いて PNG の Blob を返す。
+  // layers: ['all'] か ['front', 'back']（手前と奥を別々の PNG に）。戻り値は { layer: Blob }
+  async exportFrame(frame, layers = ['all']) {
     const samples = Math.max(0, Math.round(this.cfg.render.motionBlur));
     const shutter = THREE.MathUtils.clamp(this.cfg.render.shutter, 0.01, 1);
     const helpersVisible = this.helpers.visible;
+    const shadowVisible = this.shadowFloor.visible;
     this.helpers.visible = false;
     if (this.scale !== 1) this.setScale(1);
+    const out = {};
     try {
       if (samples < 2) {
-        this.showFrame(frame);
-        return await canvasToBlob(this.canvas);
+        this.stepTo(frame);
+        for (const layer of layers) {
+          this.layer = layer;
+          this.shadowFloor.visible = shadowVisible && layer !== 'back';
+          this.render(frame);
+          out[layer] = await canvasToBlob(this.canvas);
+        }
+        return out;
       }
       // フレーム frame-shutter 〜 frame の間を samples 回に分けて描き、平均する
       this.stepTo(frame - 1);
-      const acc = this._acc ?? (this._acc = document.createElement('canvas'));
-      acc.width = this.canvas.width;
-      acc.height = this.canvas.height;
-      const ctx = acc.getContext('2d');
-      ctx.clearRect(0, 0, acc.width, acc.height);
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 1 / samples;
+      const accs = {};
+      for (const layer of layers) {
+        const acc = document.createElement('canvas');
+        acc.width = this.canvas.width;
+        acc.height = this.canvas.height;
+        const ctx = acc.getContext('2d');
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 1 / samples;
+        accs[layer] = { acc, ctx };
+      }
       const fdt = 1 / this.track.fps;
       let prev = frame - 1;
       for (let k = 0; k < samples; k++) {
@@ -615,13 +679,21 @@ export class SwarmView {
         this.pose(t);
         this.updateActors((t - prev) * fdt);
         prev = t;
-        this.render(t);
-        ctx.drawImage(this.canvas, 0, 0);
+        for (const layer of layers) {
+          this.layer = layer;
+          this.shadowFloor.visible = shadowVisible && layer !== 'back';
+          this.render(t);
+          accs[layer].ctx.drawImage(this.canvas, 0, 0);
+        }
       }
       this.frame = frame;
-      return await canvasToBlob(acc);
+      for (const layer of layers) out[layer] = await canvasToBlob(accs[layer].acc);
+      return out;
     } finally {
+      this.layer = 'all';
+      this.applyLayer();
       this.helpers.visible = helpersVisible;
+      this.shadowFloor.visible = shadowVisible;
     }
   }
 }

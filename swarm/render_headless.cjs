@@ -7,6 +7,7 @@
 // 使い方:
 //   node swarm/render_headless.cjs --camera footage_camera.json --out fish_png
 //   node swarm/render_headless.cjs --camera footage_camera.json --out fish_png --settings swarm-settings.json --frames 1-48
+//   node swarm/render_headless.cjs --out fish_png --settings swarm-settings.json   # 固定カメラのカット
 //
 //   --settings  ブラウザの「設定を保存」で作った JSON（なければ config.js のまま）
 //   --frames    書き出す範囲（例 1-48）。省略で全部
@@ -27,8 +28,9 @@ function parseArgs(argv) {
     if (k === '--software') a.software = true;
     else if (k.startsWith('--')) a[k.slice(2)] = argv[++i];
   }
-  if (!a.camera) {
-    console.error('使い方: node swarm/render_headless.cjs --camera camera.json --out fish_png [--settings s.json] [--frames 1-48]');
+  if (!a.camera && !a.settings) {
+    console.error('使い方: node swarm/render_headless.cjs --camera camera.json --out fish_png [--settings s.json] [--frames 1-48]\n'
+      + '        固定カメラ（設定の fixedCamera.enabled）なら --camera は不要');
     process.exit(2);
   }
   return a;
@@ -57,7 +59,8 @@ async function main() {
     console.error('playwright がありません。swarm フォルダで  npm install playwright && npx playwright install chromium  を実行してください');
     process.exit(1);
   }
-  const extra = { '/__camera.json': path.resolve(args.camera) };
+  const extra = {};
+  if (args.camera) extra['/__camera.json'] = path.resolve(args.camera);
   if (args.settings) extra['/__settings.json'] = path.resolve(args.settings);
   const server = await serve(extra);
   const port = server.address().port;
@@ -69,7 +72,8 @@ async function main() {
   page.on('pageerror', (e) => console.error('[page]', e.message));
   page.on('console', (m) => { if (m.type() === 'error') console.error('[page]', m.text()); });
 
-  let q = `?headless&camera=/__camera.json`;
+  let q = '?headless';
+  if (args.camera) q += '&camera=/__camera.json';
   if (args.settings) q += '&settings=/__settings.json';
   await page.goto(`http://127.0.0.1:${port}/${q}`);
   await page.waitForFunction(() => window.swarmReady && (window.swarmApp.info().fish > 0 || window.swarmApp.error()),
@@ -85,8 +89,10 @@ async function main() {
   fs.mkdirSync(args.out, { recursive: true });
   const t0 = Date.now();
   for (let f = from; f <= to; f++) {
-    const b64 = await page.evaluate((fr) => window.swarmApp.exportFrame(fr), f);
-    fs.writeFileSync(path.join(args.out, `fish_${String(f).padStart(4, '0')}.png`), Buffer.from(b64, 'base64'));
+    const files = await page.evaluate((fr) => window.swarmApp.exportFrame(fr), f);
+    for (const [name, b64] of Object.entries(files)) {
+      fs.writeFileSync(path.join(args.out, name), Buffer.from(b64, 'base64'));
+    }
     const done = f - from + 1;
     const eta = ((Date.now() - t0) / done) * (to - f) / 1000;
     process.stdout.write(`\r${done}/${to - from + 1} フレーム（残り 約 ${Math.ceil(eta)} 秒）   `);

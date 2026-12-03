@@ -60,6 +60,24 @@ export const CONFIG = {
   },
   shadow: { enabled: false, opacity: 0.3, mapSize: 2048 },
 
+  // 三脚で固定したカット用のカメラ（トラッキングしない）。enabled: true でカメラ JSON の代わりに使う
+  fixedCamera: {
+    enabled: false,
+    width: 1920, height: 1080, fps: 24, seconds: 5,   // 実写を読み込むと自動で合わせる
+    camHeight: 1.3,       // カメラの高さ (m)
+    tiltDeg: 4,           // 下向きの角度 (°)
+    focal35: 35,          // 焦点距離（35mm 換算 mm）
+    distance: 8,          // カメラから人（原点）までの距離 (m)
+    panDeg: 0,            // 左右の向き (°)
+  },
+
+  // 手前と奥に分けて書き出す（人のまわりを回る魚を、人の後ろでは隠すため）
+  // 奥の PNG は人の切り抜きで隠してから、実写 → 奥 → 人 → 手前 の順に重ねる
+  layers: {
+    split: false,
+    distance: 0,          // 分け目の距離 (m)。0 = カメラから原点（人の位置）まで
+  },
+
   render: {
     softFins: true,        // ひれを半透明に（false で軽くなる）
     motionBlur: 5,         // 書き出し時のモーションブラーのサンプル数（0 = なし）
