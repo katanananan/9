@@ -249,6 +249,9 @@ python tools/composite.py shotA.mp4 --matte matteA --layers fish_png --out check
 Premiere / Resolve で仕上げるなら、shotA の上に shotB を置き、`wipe_####.png` を **トラックマット（輝度）** に、
 いちばん上に `fish_back`（人の形で隠す）と `fish_front` を重ねます。
 
+`presets/sundance_fish_planet.json` は、魚と惑星だけの変身・トランジション・光の初期値です。ページの **設定を読み込む** か、
+`render_headless.cjs --settings` で使えます（カメラは入っていないので、カットごとにトラッキングか固定カメラで合わせる。トランジションは使うカットでオンにする）。
+
 `config.js` に直接書くなら:
 
 ```js
