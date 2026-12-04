@@ -116,8 +116,8 @@ export const CONFIG = {
   // 変身: 魚が惑星・骨・仮面に変わる。keys: [[フレーム, 形], ...]（形: 'fish' | 'planet' | 'bone' | 'mask' | 'mix'）
   //   'mix' は魚ごとにばらばら（mix に並べた形から選ぶ）。最初のキーより前は魚
   morph: {
-    keys: [],              // 例: [[24, 'planet'], [60, 'bone'], [96, 'mask'], [130, 'mix']]
-    mix: ['fish', 'planet', 'bone', 'mask'],
+    keys: [],              // 例: [[24, 'planet'], [60, 'fish'], [96, 'mix']]
+    mix: ['fish', 'planet'],   // 'mix' で混ぜる形（'bone' 骨・'mask' 仮面も入れられる。同じ形を 2 回書くと多めに出る）
     sweep: 'left',         // 切り替わりが進む向き: 'none' | 'left' | 'right' | 'up' | 'down' | 'near' | 'far' | 'random'
     sweepFrames: 12,       // 切り替わりが全体に広がるまでのフレーム数
     flicker: 6,            // 切り替わる前に、形がコマごとにバラバラに入れ替わるフレーム数（コマ送りの変身）
@@ -130,7 +130,7 @@ export const CONFIG = {
     frame: 48,             // 画面がいちばん埋まるフレーム
     spread: 10,            // 物が来るタイミングのばらつき（フレーム）
     form: 'mix',           // 'fish' | 'planet' | 'bone' | 'mask' | 'mix'
-    mix: ['planet', 'mask', 'bone', 'fish'],
+    mix: ['planet', 'planet', 'fish'],   // form: 'mix' のときに飛んでくる物（惑星を多めに）
     count: 90,             // 物の数
     size: 1.0,             // 大きさ（大きいほど隙間なく埋まる）
     speed: 7,              // 飛んでくる速さ (m/s)

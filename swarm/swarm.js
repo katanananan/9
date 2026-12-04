@@ -934,6 +934,20 @@ export class SwarmView {
     }
   }
 
+  // チラつきで入れ替わる形: このカットで使う形だけ（キーに出てくる形と、「いろいろ」の中身と、魚）
+  flickerPool(M) {
+    if (this._pool && this._poolKeys === M.keys && this._poolMix === M.mix) return this._pool;
+    const set = new Set(['fish']);
+    for (const [, name] of M.keys ?? []) {
+      if (name === 'mix') for (const f of (M.mix?.length ? M.mix : FORMS)) set.add(f);
+      else set.add(name);
+    }
+    this._pool = [...set].filter((f) => FORMS.includes(f));
+    this._poolKeys = M.keys;
+    this._poolMix = M.mix;
+    return this._pool;
+  }
+
   // 魚 i のフレーム fq（コマ打ち済み）での形
   formAt(i, fq) {
     const M = this.cfg.morph;
@@ -947,7 +961,8 @@ export class SwarmView {
       let h = Math.imul(i + 1, 2654435761) ^ Math.imul(Math.floor(fq) + 977, 2246822519);
       h = Math.imul(h ^ (h >>> 15), 2246822519);
       h ^= h >>> 13;
-      return FORMS[(h >>> 0) % FORMS.length];
+      const pool = this.flickerPool(M);
+      return pool[(h >>> 0) % pool.length];
     }
     if (k < 0) return 'fish';
     const name = keys[k][1];
