@@ -1,0 +1,85 @@
+{
+  "shape": "river",
+  "count": 90,
+  "speed": 0.55,
+  "smallFishMore": 0.4,
+  "size": {
+    "minCm": 20,
+    "maxCm": 90,
+    "scale": 1.3
+  },
+  "river": {
+    "direction": "left",
+    "center": [
+      0,
+      0,
+      -5
+    ],
+    "height": 1.6,
+    "width": 3.0,
+    "thickness": 1.0,
+    "halfLength": "auto"
+  },
+  "layers": {
+    "split": false,
+    "distance": 0
+  },
+  "render": {
+    "motionBlur": 0,
+    "step": 2,
+    "dof": {
+      "enabled": true,
+      "fNumber": 2.8,
+      "focus": 0
+    }
+  },
+  "light": {
+    "sun": {
+      "azimuth": 150,
+      "elevation": 20,
+      "intensity": 2.6,
+      "color": "#ff5a1e"
+    },
+    "rim": {
+      "intensity": 0.9,
+      "color": "#ff9a50"
+    },
+    "hemi": {
+      "sky": "#3a0e06",
+      "ground": "#080202",
+      "intensity": 0.45
+    },
+    "haze": {
+      "amount": 0.45,
+      "distance": 10,
+      "color": "#240804"
+    }
+  },
+  "morph": {
+    "keys": [
+      [
+        30,
+        "planet"
+      ],
+      [
+        110,
+        "fish"
+      ],
+      [
+        160,
+        "mix"
+      ]
+    ],
+    "mix": [
+      "fish",
+      "planet"
+    ],
+    "sweep": "random",
+    "sweepFrames": 16,
+    "flicker": 6,
+    "hold": 2
+  },
+  "transition": {
+    "enabled": false
+  }
+}
