@@ -110,7 +110,11 @@
     0.6666666666666666,
     1.0
    ],
-   "metal": false
+   "metal": false,
+   "wrap": [
+    2.6,
+    0.5
+   ]
   },
   {
    "name": "horns",
@@ -119,7 +123,7 @@
    "orm": "mask_horns_orm.jpg",
    "geo": "mask_horns_geo.png",
    "height": [
-    -0.00085,
+    -0.00138,
     0.11103
    ],
    "sdfRange": 0.02,
@@ -127,7 +131,11 @@
     0.6666666666666666,
     1.0
    ],
-   "metal": false
+   "metal": false,
+   "wrap": [
+    1.7,
+    0.35
+   ]
   },
   {
    "name": "plank",
@@ -144,7 +152,11 @@
     0.6666666666666666,
     1.0
    ],
-   "metal": false
+   "metal": false,
+   "wrap": [
+    2.4,
+    0.25
+   ]
   },
   {
    "name": "antelope",
@@ -153,7 +165,7 @@
    "orm": "mask_antelope_orm.jpg",
    "geo": "mask_antelope_geo.png",
    "height": [
-    -0.00015,
+    -0.00112,
     0.0792
    ],
    "sdfRange": 0.02,
@@ -161,7 +173,11 @@
     0.6666666666666666,
     1.0
    ],
-   "metal": false
+   "metal": false,
+   "wrap": [
+    2.6,
+    0.35
+   ]
   },
   {
    "name": "bronze",
@@ -178,7 +194,11 @@
     0.6666666666666666,
     1.0
    ],
-   "metal": true
+   "metal": true,
+   "wrap": [
+    2.4,
+    0.5
+   ]
   },
   {
    "name": "bird",
@@ -188,14 +208,18 @@
    "geo": "mask_bird_geo.png",
    "height": [
     0.0,
-    0.11374
+    0.11014
    ],
    "sdfRange": 0.02,
    "size": [
     0.6666666666666666,
     1.0
    ],
-   "metal": false
+   "metal": false,
+   "wrap": [
+    2.6,
+    0.5
+   ]
   },
   {
    "name": "beard",
@@ -212,7 +236,11 @@
     0.6666666666666666,
     1.0
    ],
-   "metal": false
+   "metal": false,
+   "wrap": [
+    2.8,
+    0.45
+   ]
   },
   {
    "name": "sun",
@@ -229,7 +257,11 @@
     0.6666666666666666,
     1.0
    ],
-   "metal": false
+   "metal": false,
+   "wrap": [
+    1.5,
+    1.5
+   ]
   }
  ]
 }

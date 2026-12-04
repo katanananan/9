@@ -636,6 +636,12 @@ def dome(sd, height, width):
     return height * np.sqrt(1 - (1 - t) ** 2)
 
 
+def tube(sd, r):
+    """丸い棒の断面（角・つの）: sd = 中心線からの距離 - 半径 r"""
+    dc = sd + r
+    return np.sqrt(np.clip(r * r - dc * dc, 0, None))
+
+
 def groove(sd, depth, width):
     """線（sd = 0）に沿った V 字の溝"""
     return -depth * np.clip(1 - (sd / width) ** 2, 0, 1)
@@ -724,7 +730,7 @@ def mask_horns(G, n):
         horn_t = np.where(m, t, horn_t)
     out = smin(face, horn_sd, 0.035)
     h = dome(face, 0.045, 0.12)
-    h = np.maximum(h, dome(horn_sd, 0.035, 0.03) * (1 - 0.5 * horn_t))
+    h = np.maximum(h, tube(horn_sd, 0.055 + (0.008 - 0.055) * horn_t) * 0.9)
     rings = np.cos(horn_t * 2 * np.pi * 9) * 0.5 + 0.5
     h -= 0.006 * rings ** 6 * inside(horn_sd) * (horn_t > 0.12)
     holes = np.full(X.shape, 1.0, F32)
@@ -791,7 +797,7 @@ def mask_antelope(G, n):
     ears = np.minimum(sd_ellipse(X, Y, -0.17, 0.04, 0.075, 0.026), sd_ellipse(X, Y, 0.17, 0.04, 0.075, 0.026))
     out = smin(smin(face, horns, 0.02), ears, 0.02)
     h = dome(face, 0.05, 0.1)
-    h = np.maximum(h, dome(horns, 0.028, 0.025))
+    h = np.maximum(h, tube(horns, 0.03 + (0.006 - 0.03) * ht) * 0.9)
     h = np.maximum(h, dome(ears, 0.02, 0.02) - 0.008 * inside(ears + 0.01))
     h -= 0.005 * (np.cos(ht * 2 * np.pi * 12) * 0.5 + 0.5) ** 8 * inside(horns) * (ht > 0.05)
     holes = np.full(X.shape, 1.0, F32)
@@ -851,7 +857,9 @@ def mask_bird(G, n):
             h += groove(np.abs(sd_ellipse(X, Y, sx * 0.08, 0.08, rr, rr)), 0.006, 0.004)
         holes = np.minimum(holes, sd_ellipse(X, Y, sx * 0.08, 0.08, 0.027, 0.027))
     bd, bt = sd_path(X, Y, [(0, 0.06), (0, -0.25), (0, -0.4), (0, -0.44)], 0.048, 0.012)
-    h += dome(bd, 0.03 + 0.08 * bt, 0.04)
+    br = 0.048 + (0.012 - 0.048) * bt                              # くちばしの太さ（根元 → 先）
+    beak_h = (0.025 + 0.07 * bt) * smoothstep(0.0, 0.012, -bd) + tube(bd, br) * 1.4   # 丸く、先ほど前へ突き出る
+    h = np.maximum(h, h * (1 - inside(bd, 0.006)) + beak_h)
     beak_m = inside(bd)
     spots = np.min(np.stack([sd_ellipse(X, Y, sx * (0.12 + 0.03 * (k % 2)), -0.05 - k * 0.04, 0.012, 0.012)
                              for sx in (-1, 1) for k in range(5)]), 0)
@@ -970,10 +978,10 @@ def build_mask(name, fn, seed, G):
     # 彫り跡（手斧で削った小さな面）
     # ノミ跡: 縦に長いすくい跡。大きさも不揃い
     tw = 0.004 * noise2(n, X, Y, 9, 9, 3, 36.0)
-    vor, rid = voronoi(X + tw, (Y + tw) * 0.45, 0.012, seed)
-    vor2, _ = voronoi(X - tw, (Y - tw) * 0.55, 0.006, seed + 7)
+    vor, rid = voronoi(X + tw, (Y + tw) * 0.42, 0.022, seed)
+    vor2, _ = voronoi(X - tw, (Y - tw) * 0.5, 0.011, seed + 7)
     big = smoothstep(-0.2, 0.3, noise2(n, X, Y, 4, 4, 3, 37.0))
-    tool = -(0.003 * vor ** 2 + 0.0006 * rid) * big - 0.0012 * vor2 ** 2 * (1 - big * 0.6)
+    tool = -(0.0032 * vor ** 2 + 0.0005 * rid) * big - 0.0011 * vor2 ** 2 * (1 - big)
     tool *= 0.4 if d.get("metal") else 1.0
     h = h + 0.0025 * noise2(n, X, Y, 5, 5, 3, 21.0) * inside(d["out"] + 0.01)     # 面のうねり
     hn = h + tool + 0.0004 * noise2(n, X, Y, 90, 90, 3, 3.0)
@@ -1054,10 +1062,14 @@ def build_mask(name, fn, seed, G):
     Image.fromarray(geo).save(os.path.join(OUTDIR, f"mask_{name}_geo.png"), optimize=True)
     return {"name": name, "map": f"mask_{name}.jpg", "normal": f"mask_{name}_n.jpg", "orm": f"mask_{name}_orm.jpg",
             "geo": f"mask_{name}_geo.png", "height": [round(lo, 5), round(hi, 5)], "sdfRange": 0.02,
-            "size": [2 / 3, 1.0], "metal": bool(d.get("metal"))}
+            "size": [2 / 3, 1.0], "metal": bool(d.get("metal")), "wrap": list(WRAP.get(name, (2.4, 0.5)))}
 
 
 OUTDIR = OUT
+
+# 顔に沿った丸み（横, 縦）。大きいほど強く後ろへ巻く。横に広い仮面は弱く
+WRAP = {"kaolin": (2.6, 0.5), "horns": (1.7, 0.35), "plank": (2.4, 0.25), "antelope": (2.6, 0.35),
+        "bronze": (2.4, 0.5), "bird": (2.6, 0.5), "beard": (2.8, 0.45), "sun": (1.5, 1.5)}
 
 
 def make_masks(out, only=None):

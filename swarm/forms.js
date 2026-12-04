@@ -430,7 +430,8 @@ function maskGeometryFromData(m, step) {
   };
   const toX = (fx) => ((fx + 0.5) / gw) * W - W / 2;
   const toY = (fy) => 0.5 - (fy + 0.5) / gh;
-  const curve = (x, y) => -(1.4 * x * x + 0.3 * y * y);       // 顔に沿った丸み
+  const [wx, wy] = m.wrap ?? [1.4, 0.3];
+  const curve = (x, y) => -(wx * x * x + wy * y * y);         // 顔に沿った丸み（横に強く巻く）
   const nx = Math.floor((gw - 1) / step) + 1, ny = Math.floor((gh - 1) / step) + 1;
   const sd = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) sd[j * nx + i] = sdAt(i * step, j * step);
@@ -454,7 +455,7 @@ function maskGeometryFromData(m, step) {
       P[(j * nx + i) * 2 + 1] = fy;
     }
   }
-  const pos = [], uv = [], idx = [];
+  const pos = [], uv = [], idx = [], pix = [];
   const vid = new Int32Array(nx * ny).fill(-1);
   const vert = (k) => {
     if (vid[k] >= 0) return vid[k];
@@ -462,6 +463,7 @@ function maskGeometryFromData(m, step) {
     const x = toX(fx), y = toY(fy);
     pos.push(x, y, curve(x, y) + bil(hAt, fx, fy));
     uv.push((fx + 0.5) / gw, 1 - (fy + 0.5) / gh);
+    pix.push(fx, fy);
     vid[k] = pos.length / 3 - 1;
     return vid[k];
   };
@@ -480,40 +482,61 @@ function maskGeometryFromData(m, step) {
       }
     }
   }
-  // 縁の厚み: 1 つの三角形にしか使われていない辺を、後ろへ押し出す
+  // 縁の厚み: 1 つの三角形にしか使われていない辺（外の縁と穴の縁）を、丸みをつけて後ろへ回す
   const nFront = idx.length;
-  const edgeCount = new Map();
+  const edges = new Map();
   for (let t = 0; t < nFront; t += 3) {
     for (let e = 0; e < 3; e++) {
       const a = idx[t + e], b = idx[t + ((e + 1) % 3)];
       const key = a < b ? `${a},${b}` : `${b},${a}`;
-      const v = edgeCount.get(key);
-      edgeCount.set(key, v ? [v[0] + 1, v[1], v[2]] : [1, a, b]);
+      const v = edges.get(key);
+      edges.set(key, v === undefined ? [a, b] : null);
     }
   }
-  const thick = 0.03;
-  for (const [, [cnt, a, b]] of edgeCount) {
-    if (cnt !== 1) continue;
+  const thick = 0.03, bulge = 0.0045;
+  const rings = new Map();          // 表の縁の点 → [表の縁, ふくらみ, 裏の縁]
+  const ring = (v) => {
+    let r = rings.get(v);
+    if (r) return r;
+    const fx = pix[v * 2], fy = pix[v * 2 + 1];
+    let gx = bil(sdAt, fx + 1, fy) - bil(sdAt, fx - 1, fy), gy = bil(sdAt, fx, fy + 1) - bil(sdAt, fx, fy - 1);
+    const gl = Math.hypot(gx, gy) || 1;
+    gx /= gl; gy /= gl;
+    const ox = gx, oy = -gy;                                    // 外向き（画像の下 = -y）
+    const u = (fx - gx * 3 + 0.5) / gw, w = 1 - (fy - gy * 3 + 0.5) / gh;   // 少し内側の色（縁の木地）
+    const x = pos[v * 3], y = pos[v * 3 + 1], zf = pos[v * 3 + 2], zb = curve(x, y) - thick;
     const base = pos.length / 3;
-    for (const v of [a, b]) {
+    pos.push(x, y, zf, x + ox * bulge, y + oy * bulge, zf + (zb - zf) * 0.45, x, y, zb);
+    uv.push(u, w, u, w, u, w);
+    r = [base, base + 1, base + 2];
+    rings.set(v, r);
+    return r;
+  };
+  for (const e of edges.values()) {
+    if (!e) continue;
+    const [A, B] = [ring(e[0]), ring(e[1])];
+    for (let k = 0; k < 2; k++) idx.push(A[k], A[k + 1], B[k], B[k], A[k + 1], B[k + 1]);
+  }
+  const nSide = idx.length - nFront;
+  // 裏: 顔の丸みに沿ってくり抜いた面
+  const nv = pix.length / 2, back = new Int32Array(nv).fill(-1);
+  const bv = (v) => {
+    if (back[v] < 0) {
       const x = pos[v * 3], y = pos[v * 3 + 1];
-      pos.push(x, y, pos[v * 3 + 2]);
-      uv.push(uv[v * 2], uv[v * 2 + 1]);
-    }
-    for (const v of [a, b]) {
-      const x = pos[v * 3], y = pos[v * 3 + 1];
+      back[v] = pos.length / 3;
       pos.push(x, y, curve(x, y) - thick);
       uv.push(uv[v * 2], uv[v * 2 + 1]);
     }
-    // 向きは後で法線から決める（両面で描く材質）
-    idx.push(base, base + 1, base + 3, base, base + 3, base + 2);
-  }
+    return back[v];
+  };
+  for (let t = 0; t < nFront; t += 3) idx.push(bv(idx[t]), bv(idx[t + 2]), bv(idx[t + 1]));
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.addGroup(0, nFront, 0);
-  g.addGroup(nFront, idx.length - nFront, 1);
+  g.addGroup(nFront, nSide, 1);
+  g.addGroup(nFront + nSide, idx.length - nFront - nSide, 2);
   g.computeVertexNormals();
   return g;
 }
@@ -610,10 +633,13 @@ export class FormLibrary {
         map: t.map, normalMap: t.normal, aoMap: t.orm, aoMapIntensity: 1, roughnessMap: t.orm, metalnessMap: t.orm,
         roughness: 1, metalness: m.metal ? 1 : 0, envMap: env, envMapIntensity: m.metal ? 1.0 : 0.5,
       });
-      const side = new THREE.MeshStandardMaterial({ color: m.metal ? '#3a2c1a' : '#22150d', roughness: m.metal ? 0.5 : 0.85,
+      // 縁: 表の端の色（木地・塗り）をそのまま回す。裏: くり抜いた生の木
+      const side = new THREE.MeshStandardMaterial({ map: t.map, color: '#a8a8a8', roughness: m.metal ? 0.45 : 0.8,
         metalness: m.metal ? 0.8 : 0, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.4 });
+      const back = new THREE.MeshStandardMaterial({ color: m.metal ? '#3a2c1a' : '#2c1c12', roughness: m.metal ? 0.5 : 0.92,
+        metalness: m.metal ? 0.7 : 0, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.3 });
       const geos = [1, 2, 4].map((st) => maskGeometryFromData(m, st));
-      return { name: m.name, geos, mats: [front, side] };
+      return { name: m.name, geos, mats: [front, side, back] };
     });
   }
 
