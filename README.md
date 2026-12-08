@@ -10,17 +10,26 @@
 - 素材使用台帳：[`materials/usage-ledger.csv`](materials/usage-ledger.csv)
 - 素材スキャナ（読み取り専用・使用済みカット検出）：[`tools/material_scan.py`](tools/material_scan.py)
 
+## 知識シリーズ「保存版｜眠っているジュエリーの読み方」
+
+撮影なし・AI生成なし（CGのみ・費用0円）の保存されやすい知識投稿。シリーズの型と次回の作り方：[`docs/knowledge/README.md`](docs/knowledge/README.md)
+
+- No.01「指輪の内側、読めますか？」（刻印の読み方）：台本・キャプション・工房確認項目 [`docs/knowledge/ep01.md`](docs/knowledge/ep01.md)
+  - リール `deliverables/knowledge/ep01_reel_review.mp4`（1080×1920・28.5秒）
+  - カルーセル `deliverables/knowledge/ep01_carousel/01.jpg`〜`08.jpg`（1080×1350）
+
 ## 構成
 
 ```
 video/                 Remotion プロジェクト
   src/SayRemake.tsx    タイムライン（全レイヤーの合成）
+  src/knowledge/       知識シリーズ（共通テンプレート kit.tsx、各回のJSON・CG・リール・カルーセル）
   src/three/           CG（ブリリアントカット、立て爪、覆輪、引き出し、スタジオ環境光）とカメラ
   src/components/      字幕（縦書き→横書き）、作図線、実写フレーム、ロゴ/CTA、実写切り抜き合成
   src/assets.ts        ★素材の差し替え設定（実写・背景・ロゴ・AI動画）
   src/timeline.json    ナレーションとSEのタイミング
   public/audio/mix.wav 完成ミックス（-14 LUFS）
-audio/                 作曲（music.py→MIDI）、ナレーション生成、SE合成・ミックス
+audio/                 作曲（music.py / knowledge_music.py →MIDI）、ナレーション生成、SE合成・ミックス
 tools/                 素材スキャナ
 ```
 

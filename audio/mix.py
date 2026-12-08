@@ -1,6 +1,7 @@
 """SE合成 + ナレーション配置 + BGMダッキング + ラウドネス正規化 → mix.wav
 
 usage: python mix.py <timeline.json> <music_raw.wav> <narration_dir> <out_dir> [variant]
+尺は timeline.json の "duration"（無ければ30秒）。
 variant: 冒頭フックの版（A=依頼文のコピー / B=投稿戦略のフック案1）。B のときは mix_B.wav を書き出す
 出力:
   <out_dir>/mix.wav              … 完成ミックス（48kHz/16bit/stereo, -14 LUFS, TP≒-1.5dBFS）
@@ -154,6 +155,17 @@ def sfx_bloom():
     return x * db(-30)
 
 
+def sfx_tick():
+    """知識動画の項目切り替え：紙をめくるような短いクリック＋ごく小さな高音"""
+    L = 0.35
+    t = t_axis(L)
+    click = bandpass(rng.standard_normal(len(t)), 1800, 7000, 2) * np.exp(-t * 140)
+    tone = np.sin(2 * np.pi * 2637 * t) * np.exp(-t * 26) * 0.25
+    x = click + tone
+    x /= np.max(np.abs(x)) + 1e-9
+    return np.stack([x * 0.95, x], axis=1) * db(-30)
+
+
 def sfx_swell():
     """実写パートへの到達：ごく低いサブのふくらみ"""
     L = 1.6
@@ -168,6 +180,9 @@ def main():
     variant = sys.argv[5] if len(sys.argv) > 5 else "A"
     suffix = "" if variant == "A" else f"_{variant}"
     tl = json.load(open(tl_path, encoding="utf-8"))
+    global DUR, N
+    DUR = float(tl.get("duration", 30.0))
+    N = int(SR * DUR)
 
     # ---- BGM ----
     music, sr = sf.read(music_path, always_2d=True)
@@ -233,12 +248,14 @@ def main():
             x = sfx_bloom(); x = reverb(x, sfx_ir, 0.4)
         elif ty == "swell":
             x = sfx_swell()
+        elif ty == "tick":
+            x = sfx_tick(); x = reverb(x, sfx_ir, 0.2)
         else:
             continue
         place(sfx, x, cue["t"])
 
     # ---- ミックス ----
-    music_bus = music * db(8.5)
+    music_bus = music * db(float(tl.get("music_gain_db", 8.5)))
     mix = music_bus * duck[:, None] + nar * db(1.5) + sfx
 
     meter = pyln.Meter(SR)

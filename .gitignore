@@ -7,3 +7,4 @@ video/public/assets/**
 !video/public/assets/README.md
 # 再生成できる中間音声
 video/public/audio/stem_*.wav
+video/public/knowledge/**/stem_*.wav

@@ -20,7 +20,7 @@ import {RING, rigAt} from './rig';
  *  dark : 黒背景＋ソフトボックス（引き出し・思い出のシーン）
  *  white: 白ホリゾント＋黒レフ（パールホワイトのデザインシーン。金を淡く明るく見せる）
  */
-function useStudioEnv() {
+export function useStudioEnv() {
   const gl = useThree((s) => s.gl);
   return useMemo(() => {
     const build = (bg: string, boxes: [number, number, [number, number, number], number, string][]) => {

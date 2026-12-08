@@ -1,0 +1,44 @@
+{
+  "k1": {
+    "text": "ゆびわの、うちがわの、こくいん。よめますか？",
+    "phonemes": "jɯbʲiβa no, ɯʨiɡaβa no, kokɯiɴ. jome masɨ ka?",
+    "duration": 2.656,
+    "sr": 24000
+  },
+  "k2": {
+    "text": "ピーティーきゅうひゃくは、プラチナが、きゅうじゅっパーセント。",
+    "phonemes": "pʲiː tʲiː kʲɨː çakɯ βa, pɯɾaʨina ɡa, kʲɨː ʥɨʔpaːsento.",
+    "duration": 3.442,
+    "sr": 24000
+  },
+  "k3": {
+    "text": "ケージューハチや、ななひゃくごじゅうは、きんが、ななじゅうごパーセント。",
+    "phonemes": "keːʥɨːhaʨi ja, nana çakɯ ɡoʥɨː βa, kʲiɴ ɡa, nana ʥɨː ɡo paːsento.",
+    "duration": 3.967,
+    "sr": 24000
+  },
+  "k4": {
+    "text": "ひのまるの、マークは、ぞうへいきょくが、ひんいを、しょうめいした、しるし。",
+    "phonemes": "çinomaɾɯ no, maːkɯ βa, ʣoː heː kʲokɯ ɡa, çiɴ i o, ɕoː meː ɕita, ɕiɾɯɕi.",
+    "duration": 4.267,
+    "sr": 24000
+  },
+  "k5": {
+    "text": "ディーのあとの、すうじは、ダイヤモンドの、おもさ。",
+    "phonemes": "dʲiː no ato no, sɨːʥi βa, daijamondo no, omosa.",
+    "duration": 2.868,
+    "sr": 24000
+  },
+  "k6": {
+    "text": "ひづけや、なまえは、そのゆびわだけの、きねん。",
+    "phonemes": "çizɨke ja, namae βa, sono jɯbʲiβa dake no, kʲi neɴ.",
+    "duration": 2.988,
+    "sr": 24000
+  },
+  "k7": {
+    "text": "ほぞんして、ひきだしのゆびわで、たしかめてみてください。",
+    "phonemes": "hoʣoɴ ɕite, çikʲidaɕi no jɯbʲiβa de, taɕikamete mʲite kɯdasai.",
+    "duration": 3.734,
+    "sr": 24000
+  }
+}
