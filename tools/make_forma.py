@@ -1,7 +1,9 @@
-"""Forma（いまの名前は Sculta）で作った立体を、群れの形「forma」として書き出す。
+"""Forma（いまの名前は Sculta）や HY3D で作った立体を、群れの形「forma」として書き出す。
 
-swarm/forma/*.sculta（Sculta-Pipe のスクリプト）を 1 つずつ Sculta で形にして、
-swarm/forms/forma/<名前>.glb と一覧の forma.json を作る。ページと render_headless.cjs は起動時にこれを読む。
+swarm/forma/ の中の
+  *.sculta  Sculta-Pipe のスクリプト → Sculta で形にする
+  *.glb     できあがった立体（tools/hy3d.py で HY3D から取ってきた物など）→ そのまま使う。設定は同じ名前の .json
+を、swarm/forms/forma/<名前>.glb と一覧の forma.json にまとめる。ページと render_headless.cjs は起動時にこれを読む。
 
     python tools/make_forma.py                       # 全部
     python tools/make_forma.py --names star,comet    # 一部だけ
@@ -9,9 +11,9 @@ swarm/forms/forma/<名前>.glb と一覧の forma.json を作る。ページと 
 
 Sculta は swarm フォルダで `npm install` すると入る（package.json の sculta-3d）。入っていなければ npx で取ってくる。
 
-スクリプトの先頭に `# swarm: {...}` の行を書くと、群れでの扱いを変えられる:
+スクリプトの先頭の `# swarm: {...}` の行（.glb は同じ名前の .json）で、群れでの扱いを変えられる:
     size     大きさ（1 = 魚と同じくらい。いちばん長い所で測る）
-    forward  進む向きに向ける軸（Sculta の座標で "+x" "-x" "+y" "-y" "+z" "-z"）。書かなければ、ゆっくり回る
+    forward  進む向きに向ける軸（Z が上の座標。Sculta・Blender と同じ。"+x" "-x" "+y" "-y" "+z" "-z"）。書かなければ、ゆっくり回る
 """
 
 import argparse
@@ -39,11 +41,17 @@ def sculta_cmd():
 
 def read_meta(path):
     meta = {"size": 1.0, "forward": None}
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            s = line.strip()
-            if s.startswith("# swarm:"):
-                meta.update(json.loads(s[len("# swarm:"):]))
+    if path.endswith(".glb"):
+        side = path[:-4] + ".json"
+        if os.path.exists(side):
+            with open(side, encoding="utf-8") as f:
+                meta.update(json.load(f))
+    else:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                s = line.strip()
+                if s.startswith("# swarm:"):
+                    meta.update(json.loads(s[len("# swarm:"):]))
     if meta["forward"] is not None and meta["forward"] not in AXES:
         sys.exit(f"{os.path.basename(path)}: forward は {', '.join(AXES)} のどれか")
     return meta
@@ -57,7 +65,16 @@ def main():
     ap.add_argument("--preview", action="store_true", help="swarm/preview_forma.png に一覧を出す（Pillow が要る）")
     args = ap.parse_args()
 
-    scripts = sorted(f[:-7] for f in os.listdir(args.src) if f.endswith(".sculta"))
+    files = os.listdir(args.src)
+    kinds = {}
+    for f in files:
+        for ext in (".sculta", ".glb"):
+            if f.endswith(ext):
+                n = f[:-len(ext)]
+                if n in kinds:
+                    sys.exit(f"{n}: 同じ名前の .sculta と .glb があります。どちらかの名前を変えてください")
+                kinds[n] = ext
+    scripts = sorted(kinds)
     if args.names:
         want = [n.strip() for n in args.names.split(",") if n.strip()]
         missing = [n for n in want if n not in scripts]
@@ -67,7 +84,7 @@ def main():
     else:
         build = scripts
     os.makedirs(args.out, exist_ok=True)
-    cmd = sculta_cmd()
+    cmd = sculta_cmd() if any(kinds[n] == ".sculta" for n in build) else None
 
     index_path = os.path.join(args.out, "forma.json")
     models = {}
@@ -76,17 +93,24 @@ def main():
             models = {m["name"]: m for m in json.load(f).get("models", [])}
 
     for name in build:
-        src = os.path.join(args.src, name + ".sculta")
+        src = os.path.join(args.src, name + kinds[name])
         meta = read_meta(src)
         glb = os.path.join(args.out, name + ".glb")
         png = os.path.join(args.out, name + ".png")
-        run = cmd + ["eval", "--strict", "--scene", "--out", glb, "--render", png, "--view", "iso", "--size", "256", src]
-        r = subprocess.run(run, capture_output=True, text=True)
-        if r.returncode != 0 or not os.path.exists(glb):
-            sys.exit(f"{name}: Sculta がエラーを返しました\n{r.stdout}{r.stderr}")
-        models[name] = {"name": name, "file": name + ".glb", "preview": name + ".png",
-                        "size": float(meta["size"]), "forward": meta["forward"]}
-        print(f"{name}: {os.path.getsize(glb) // 1024} KB")
+        if kinds[name] == ".glb":
+            shutil.copyfile(src, glb)
+            shot = os.path.join(args.src, name + "_hy3d.png")
+            if os.path.exists(shot):
+                shutil.copyfile(shot, png)
+        else:
+            run = cmd + ["eval", "--strict", "--scene", "--out", glb, "--render", png, "--view", "iso", "--size", "256", src]
+            r = subprocess.run(run, capture_output=True, text=True)
+            if r.returncode != 0 or not os.path.exists(glb):
+                sys.exit(f"{name}: Sculta がエラーを返しました\n{r.stdout}{r.stderr}")
+        models[name] = {"name": name, "file": name + ".glb", "preview": name + ".png" if os.path.exists(png) else None,
+                        "size": float(meta["size"]), "forward": meta["forward"], "source": meta.get("source", "sculta" if kinds[name] == ".sculta" else "glb")}
+        mb = os.path.getsize(glb) / 1e6
+        print(f"{name}: {mb:.1f} MB" + ("（重いので、群れに使うなら面数・テクスチャを減らして作り直すのがおすすめ）" if mb > 25 else ""))
 
     # スクリプトが消えた物は一覧から外す
     models = {k: v for k, v in models.items() if k in scripts}
@@ -101,8 +125,8 @@ def main():
         rows = (len(names) + cols - 1) // cols
         sheet = Image.new("RGB", (256 * cols, 256 * rows), "white")
         for i, n in enumerate(names):
-            p = os.path.join(args.out, models[n]["preview"])
-            if os.path.exists(p):
+            p = os.path.join(args.out, models[n]["preview"] or "")
+            if models[n]["preview"] and os.path.exists(p):
                 sheet.paste(Image.open(p).convert("RGB").resize((256, 256)), ((i % cols) * 256, (i // cols) * 256))
         out = os.path.join(SWARM, "preview_forma.png")
         sheet.save(out)

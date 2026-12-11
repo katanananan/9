@@ -6,42 +6,48 @@
    "file": "comet.glb",
    "preview": "comet.png",
    "size": 1.2,
-   "forward": "-x"
+   "forward": "-x",
+   "source": "sculta"
   },
   {
    "name": "crystal",
    "file": "crystal.glb",
    "preview": "crystal.png",
    "size": 1.0,
-   "forward": null
+   "forward": null,
+   "source": "sculta"
   },
   {
    "name": "meteor",
    "file": "meteor.glb",
    "preview": "meteor.png",
    "size": 0.9,
-   "forward": null
+   "forward": null,
+   "source": "sculta"
   },
   {
    "name": "orrery",
    "file": "orrery.glb",
    "preview": "orrery.png",
    "size": 1.0,
-   "forward": null
+   "forward": null,
+   "source": "sculta"
   },
   {
    "name": "star",
    "file": "star.glb",
    "preview": "star.png",
    "size": 0.9,
-   "forward": null
+   "forward": null,
+   "source": "sculta"
   },
   {
    "name": "sun_wheel",
    "file": "sun_wheel.glb",
    "preview": "sun_wheel.png",
    "size": 1.0,
-   "forward": null
+   "forward": null,
+   "source": "sculta"
   }
  ]
 }

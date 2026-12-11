@@ -289,6 +289,24 @@ star = sphere(0.2, segs=32) | add(_spikes)
 - 使うときは、変身のキーや「いろいろ」に `"forma"` を入れる。例 `morph.mix: ["fish", "planet", "forma"]`、`transition.form: "forma"`
 - `forms/forma/` がないときは、仮の形（金色の正二十面体）になる
 
+#### HY3D 3.6 で質感付きの立体を作る
+
+[HY3D 3.6](https://www.tencentcloud.com/document/product/1300/86390)（Tencent の Hunyuan 3D）は、写真や文から、実写に近い質感（PBR）の立体を作るサービスです。
+Tencent Cloud TokenHub の「API Key Management」で API キーを作り、環境変数 `HY3D_API_KEY` に入れて使います（料金はそのアカウントにかかる）。
+
+```bash
+python tools/hy3d.py --name brass_sun --image sun_photo.jpg            # 写真から（質感が写真に近くなる。いちばん確実）
+python tools/hy3d.py --name meteor_hy --prompt "布满气孔的玄武岩陨石，粗糙表面，真实质感"   # 文から（中国語が推奨）
+python tools/make_forma.py                                              # 群れに入れる
+```
+
+- できた立体は `forma/<名前>.glb` と設定の `forma/<名前>.json`（`size`・`forward`）に保存され、Sculta の立体と同じ `forma` の形として使える
+- 群れなら面数は数万（既定 `--faces 40000`）、テクスチャは 2k（既定）で十分。画面いっぱいの寄りは `--faces 200000 --tex 4k`
+- 写真の光と影は、既定ではテクスチャから抜く（どの照明にも合う）。残すなら `--bake-lighting`
+- 前・後ろ・横の写真があると形がより正確になる（`--view back=URL` など。写真は URL で渡す）
+- 一度に動かせるのは 3 件まで。途中で止めても、表示された id を `--job` に渡せば結果を取りに行ける（24 時間）
+- ほかのソフトで作った `.glb` も、`forma/` に置けば同じように使える（設定は同じ名前の `.json`）
+
 Claude Code から Sculta を直接使う（形を作りながら確かめる）なら、リポジトリのフォルダで次を 1 回実行して MCP サーバーを足します:
 
 ```bash
@@ -389,7 +407,7 @@ ffmpeg -i footage.mp4 -framerate 30 -start_number 1 -i fish_png/fish_%04d.png \
 | `environment.js` | 背景の差し替え（海の中: 水・砂・岩・海藻・光・漂う粒） |
 | `forms.js` | 変身の形（惑星・骨・仮面・Forma の立体）。`forms/` の質感と `forms/forma/` の立体を読み込む |
 | `forms/` | 惑星と仮面の質感（`tools/make_forms.py` で作る） |
-| `forma/` | Forma（Sculta）の立体のスクリプト（`tools/make_forma.py` で `forms/forma/` に書き出す） |
+| `forma/` | Forma（Sculta）のスクリプトと、HY3D などで作った `.glb`（`tools/make_forma.py` で `forms/forma/` にまとめる） |
 | `bake.js` | Blender 用の書き出し（動き・形・カメラ） |
 | `blender_import.py` | Blender への読み込み（アドオン兼コマンドライン） |
 | `setup.py` | three.js と Fish Kit の魚をダウンロード（`vendor/`・`kit/` に入る） |

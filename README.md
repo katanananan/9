@@ -261,4 +261,5 @@ blender -b --python tools/check_against_ground_truth.py -- test_plate/plate_comp
 | `tools/person_matte.py` | 実写から人を切り抜くマットを自動で作る（MediaPipe） |
 | `tools/composite.py` | 実写・マット・魚・背景を重ねた確認用の動画を作る |
 | `tools/make_forms.py` | 変身用の惑星と仮面の質感（`swarm/forms/`）を作る |
-| `tools/make_forma.py` | Forma（Sculta）のスクリプト（`swarm/forma/`）から、変身用の立体（`swarm/forms/forma/`）を作る |
+| `tools/make_forma.py` | Forma（Sculta）のスクリプトや HY3D の `.glb`（`swarm/forma/`）から、変身用の立体（`swarm/forms/forma/`）を作る |
+| `tools/hy3d.py` | HY3D 3.6（Tencent Hunyuan 3D）の API で、写真や文から質感付きの立体を作って `swarm/forma/` に保存する |
