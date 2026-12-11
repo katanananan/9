@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111114">
+<title>Record Scout</title>
+<style>
+  :root {
+    --bg: #111114; --panel: #1b1b20; --line: #2c2c33; --text: #ececf1; --muted: #9a9aa6;
+    --accent: #f5c84c; --steal: #1fbf75; --good: #4fcf8a; --fair: #7aa7ff; --pricey: #f0a03c;
+    --over: #f0605a; --unknown: #6f6f7a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    padding: env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom));
+  }
+  header { display: flex; align-items: baseline; gap: 8px; padding: 16px 0 8px; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: .02em; }
+  header span { color: var(--muted); font-size: 12px; }
+  .capture {
+    display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+    padding: 18px; border: 0; border-radius: 14px; background: var(--accent); color: #1a1500;
+    font-size: 17px; font-weight: 700; cursor: pointer;
+  }
+  .capture:disabled { opacity: .5; }
+  #status { min-height: 1.6em; margin: 10px 2px; color: var(--muted); font-size: 14px; }
+  #status.error { color: var(--over); }
+  .spinner {
+    display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px;
+    border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; }
+  .head { display: flex; gap: 12px; }
+  .head img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; flex: none; background: #000; }
+  .name { font-weight: 700; font-size: 16px; line-height: 1.35; }
+  .tags { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .badge {
+    display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 999px;
+    font-weight: 700; font-size: 14px; color: #0d0d0f; background: var(--unknown);
+  }
+  .steal { background: var(--steal); } .good { background: var(--good); } .fair { background: var(--fair); }
+  .pricey { background: var(--pricey); } .overpriced { background: var(--over); } .unknown { background: var(--unknown); color: var(--text); }
+  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 6px; }
+  .num { background: #15151a; border-radius: 10px; padding: 8px; }
+  .num small { display: block; color: var(--muted); font-size: 11px; }
+  .num b { font-size: 16px; }
+  .plus { color: var(--good); } .minus { color: var(--over); }
+  .meta { color: var(--muted); font-size: 12px; margin: 6px 0; }
+  .summary { margin: 8px 0; }
+  .caution { color: var(--pricey); font-size: 13px; margin: 6px 0; }
+  h3 { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
+  ul.sources { list-style: none; margin: 0; padding: 0; }
+  ul.sources li { padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  ul.sources a { color: var(--fair); text-decoration: none; word-break: break-all; }
+  .kind { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+  .history-item { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
+  .history-item img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #000; flex: none; }
+  .history-item .t { flex: 1; min-width: 0; }
+  .history-item .t div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .history-item .t small { color: var(--muted); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+</style>
+</head>
+<body>
+<header><h1>Record Scout</h1><span>レコードを撮って相場チェック</span></header>
+
+<button class="capture" id="captureBtn">📷 撮影して査定</button>
+<input type="file" id="fileInput" accept="image/*" capture="environment" hidden>
+<div id="status"></div>
+<div id="current"></div>
+
+<h3>履歴</h3>
+<div id="history"><div class="empty">まだありません</div></div>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const token = params.get("token");
+  const api = (path) => token ? `${path}?token=${encodeURIComponent(token)}` : path;
+
+  const $ = (id) => document.getElementById(id);
+  const btn = $("captureBtn"), input = $("fileInput"), statusEl = $("status"), current = $("current");
+  let history = [];
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : null;
+  const img = (src, fallback = "") => /^(data:image\/|blob:)/.test(src || "") ? `<img src="${esc(src)}" alt="">` : fallback;
+  const money = (v, cur) => {
+    if (v == null) return "—";
+    const n = Math.round(v);
+    if ((cur || "").toUpperCase() === "JPY") return "¥" + n.toLocaleString("ja-JP");
+    try { return new Intl.NumberFormat("en-US", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(n); }
+    catch { return n.toLocaleString() + " " + cur; }
+  };
+  const CONF = { high: "高", medium: "中", low: "低" };
+  const BASIS = { sold: "落札・販売済み", listings: "出品中の価格", mixed: "販売済み＋出品中", estimate: "推定" };
+  const KIND = { sold: "売れた", listing: "出品中", shop: "店頭", reference: "参考" };
+  const DOT = { steal: "var(--steal)", good: "var(--good)", fair: "var(--fair)", pricey: "var(--pricey)", overpriced: "var(--over)", unknown: "var(--unknown)" };
+
+  function setStatus(text, { busy = false, error = false } = {}) {
+    statusEl.className = error ? "error" : "";
+    statusEl.innerHTML = (busy ? '<span class="spinner"></span>' : "") + esc(text);
+  }
+
+  const recordName = (r) => r.artist && r.title ? `${r.artist} / ${r.title}` : (r.title || r.artist || "不明な盤");
+  const tags = (r) => [
+    r.media !== "unknown" && r.media !== "other" ? r.media : "",
+    r.pressing, r.obi === "yes" ? "帯付" : r.obi === "no" ? "帯なし" : "", r.catalog_number,
+  ].filter(Boolean).join(" ・ ");
+
+  function partialCard(rec, thumb) {
+    return `<div class="card"><div class="head">${img(thumb)}
+      <div><div class="name">${esc(recordName(rec))}</div><div class="tags">${esc(tags(rec))}</div>
+      <div class="meta">店頭 ${esc(rec.shop_price != null ? money(rec.shop_price, rec.shop_currency) : "値札なし")}
+      ${rec.shop_condition ? " ・ " + esc(rec.shop_condition) : ""}</div></div></div></div>`;
+  }
+
+  function fullCard(a) {
+    const r = a.recognition, m = a.market, v = a.verdict, d = a.discogs;
+    const cur = m ? m.currency : r.shop_currency;
+    let html = `<div class="card"><div class="head">${img(a.thumbnail)}
+      <div><div class="name">${esc(recordName(r))}</div><div class="tags">${esc(tags(r))}</div>
+      <span class="badge ${esc(v.level)}">${esc(v.label)}</span></div></div>
+      <div class="nums">
+        <div class="num"><small>店頭</small><b>${esc(money(v.shopPrice ?? r.shop_price, r.shop_currency))}</b></div>
+        <div class="num"><small>相場（中央値）</small><b>${esc(m ? money(m.typical, m.currency) : "—")}</b></div>
+        <div class="num"><small>差額</small><b class="${v.margin == null ? "" : v.margin >= 0 ? "plus" : "minus"}">${v.margin == null ? "—" : (v.margin >= 0 ? "+" : "−") + esc(money(Math.abs(v.margin), cur))}</b></div>
+      </div>`;
+    if (m) {
+      html += `<div class="meta">相場 ${esc(money(m.low, m.currency))}〜${esc(money(m.high, m.currency))}
+        ・ ${esc(BASIS[m.basis] || m.basis)} ${esc(m.sample_size)}件 ・ 確度 ${esc(CONF[m.confidence] || m.confidence)}</div>
+        <div class="meta">対象: ${esc(m.matched_release)}</div>
+        <div class="summary">${esc(m.summary)}</div>`;
+      if (m.caution) html += `<div class="caution">⚠ ${esc(m.caution)}</div>`;
+    }
+    if (v.note) html += `<div class="meta">${esc(v.note)}</div>`;
+    if (a.error) html += `<div class="caution">相場調査エラー: ${esc(a.error)}</div>`;
+    if (m && m.sources.length) {
+      html += `<h3>根拠</h3><ul class="sources">` + m.sources.map((s) => {
+        const url = safeUrl(s.url);
+        const site = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(s.site)}</a>` : esc(s.site);
+        return `<li>${site}<span class="kind">${esc(KIND[s.kind] || s.kind)}</span> ${s.price != null ? "<b>" + esc(money(s.price, m.currency)) + "</b>" : ""}
+          <div class="meta">${esc(s.note)}</div></li>`;
+      }).join("") + `</ul>`;
+    }
+    if (d) {
+      html += `<h3>Discogs</h3><div class="meta"><a href="${esc(safeUrl(d.url) || "#")}" target="_blank" rel="noopener" style="color:var(--fair)">${esc(d.title)}</a>
+        ${esc([d.country, d.year, d.catno].filter(Boolean).join(" ・ "))}<br>
+        出品 ${esc(d.numForSale ?? "—")}件 ・ 最安 ${esc(d.lowestPrice != null ? money(d.lowestPrice, d.lowestPriceCurrency) : "—")}
+        ・ 持っている人 ${esc(d.have ?? "—")} / 欲しい人 ${esc(d.want ?? "—")}</div>`;
+    }
+    if (r.price_tag_text) html += `<div class="meta">値札: ${esc(r.price_tag_text)}</div>`;
+    html += `<div class="meta">${esc(new Date(a.createdAt).toLocaleString("ja-JP"))}</div></div>`;
+    return html;
+  }
+
+  function renderHistory() {
+    const el = $("history");
+    if (!history.length) { el.innerHTML = '<div class="empty">まだありません</div>'; return; }
+    el.innerHTML = history.map((a, i) => `<div class="history-item" data-i="${i}">
+      ${img(a.thumbnail, "<img alt=''>")}
+      <div class="t"><div>${esc(recordName(a.recognition))}</div>
+      <small>店頭 ${esc(money(a.verdict.shopPrice ?? a.recognition.shop_price, a.recognition.shop_currency))}
+      ・ 相場 ${esc(a.market ? money(a.market.typical, a.market.currency) : "—")}</small></div>
+      <span class="dot" style="background:${DOT[a.verdict.level] || DOT.unknown}"></span></div>`).join("");
+    el.querySelectorAll(".history-item").forEach((item) => item.addEventListener("click", () => {
+      current.innerHTML = fullCard(history[Number(item.dataset.i)]);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }));
+  }
+
+  async function loadHistory() {
+    try {
+      const res = await fetch(api("/api/history"));
+      if (res.status === 401) { setStatus("合言葉（?token=）が違います", { error: true }); return; }
+      history = (await res.json()).items || [];
+      renderHistory();
+    } catch { /* オフラインなど */ }
+  }
+
+  /** 長辺 2000px の JPEG に縮小（向きは EXIF に合わせる） */
+  async function shrink(file) {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+  }
+
+  async function run(file) {
+    btn.disabled = true;
+    current.innerHTML = "";
+    setStatus("画像を準備中…", { busy: true });
+    let localThumb = null;
+    try {
+      const blob = await shrink(file);
+      localThumb = URL.createObjectURL(blob);
+      const res = await fetch(api("/api/appraise"), { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+      if (!res.ok) throw new Error(res.status === 401 ? "合言葉（?token=）が違います" : `サーバーエラー (${res.status})`);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (line) handle(JSON.parse(line), localThumb);
+        }
+      }
+    } catch (err) {
+      setStatus(err.message || "エラーが発生しました", { error: true });
+    } finally {
+      btn.disabled = false;
+      input.value = "";
+    }
+  }
+
+  function handle(e, thumb) {
+    switch (e.stage) {
+      case "recognizing": setStatus("レコードと値札を読み取り中…", { busy: true }); break;
+      case "recognized": current.innerHTML = partialCard(e.recognition, thumb); break;
+      case "researching": setStatus("相場を Web で調べています…（30 秒〜1 分ほど）", { busy: true }); break;
+      case "error": setStatus(e.message, { error: true }); break;
+      case "done":
+        if (!e.appraisal.recognition.found) {
+          setStatus("レコードが見つかりませんでした。ジャケットか値札を正面から撮ってください。", { error: true });
+          return;
+        }
+        setStatus("");
+        current.innerHTML = fullCard(e.appraisal);
+        history.unshift(e.appraisal);
+        renderHistory();
+        break;
+    }
+  }
+
+  btn.addEventListener("click", () => input.click());
+  input.addEventListener("change", () => input.files[0] && run(input.files[0]));
+  loadHistory();
+})();
+</script>
+</body>
+</html>

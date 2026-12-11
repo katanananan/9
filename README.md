@@ -262,3 +262,4 @@ blender -b --python tools/check_against_ground_truth.py -- test_plate/plate_comp
 | `tools/composite.py` | 実写・マット・魚・背景を重ねた確認用の動画を作る |
 | `tools/make_forms.py` | 変身用の惑星と仮面の質感（`swarm/forms/`）を作る |
 | `tools/make_forma.py` | Forma（Sculta）のスクリプト（`swarm/forma/`）から、変身用の立体（`swarm/forms/forma/`）を作る |
+| `record-scout/` | 別アプリ: AI グラスでレコードを見ると値札と相場を調べて判定する（[説明](record-scout/README.md)） |
