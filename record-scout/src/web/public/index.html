@@ -7,182 +7,419 @@
 <title>Record Scout</title>
 <style>
   :root {
-    --bg: #111114; --panel: #1b1b20; --line: #2c2c33; --text: #ececf1; --muted: #9a9aa6;
-    --accent: #f5c84c; --steal: #1fbf75; --good: #4fcf8a; --fair: #7aa7ff; --pricey: #f0a03c;
-    --over: #f0605a; --unknown: #6f6f7a;
+    --bg: #111114; --panel: #1b1b20; --panel2: #15151a; --line: #2c2c33; --text: #ececf1; --muted: #9a9aa6;
+    --accent: #f5c84c; --buy: #1fbf75; --maybe: #f0a03c; --pass: #f0605a; --unknown: #6f6f7a; --link: #7aa7ff;
   }
   * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
-    padding: env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom));
+    padding: env(safe-area-inset-top) 14px calc(84px + env(safe-area-inset-bottom));
   }
-  header { display: flex; align-items: baseline; gap: 8px; padding: 16px 0 8px; }
-  header h1 { margin: 0; font-size: 20px; letter-spacing: .02em; }
-  header span { color: var(--muted); font-size: 12px; }
-  .capture {
-    display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
-    padding: 18px; border: 0; border-radius: 14px; background: var(--accent); color: #1a1500;
-    font-size: 17px; font-weight: 700; cursor: pointer;
-  }
-  .capture:disabled { opacity: .5; }
-  #status { min-height: 1.6em; margin: 10px 2px; color: var(--muted); font-size: 14px; }
-  #status.error { color: var(--over); }
-  .spinner {
-    display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px;
-    border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%;
-    animation: spin .8s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 0 8px; }
+  header h1 { margin: 0; font-size: 19px; letter-spacing: .02em; flex: none; }
+  .shop { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  .shop span { color: var(--muted); font-size: 12px; flex: none; }
+  .shop input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 14px; padding: 2px 0; }
+
+  nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; background: #16161b;
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav.tabs button { flex: 1; background: none; border: 0; padding: 10px 0 12px; color: var(--muted); font-size: 12px; cursor: pointer; }
+  nav.tabs button b { display: block; font-size: 20px; line-height: 1.2; }
+  nav.tabs button.on { color: var(--accent); }
+  section[hidden] { display: none; }
+
+  .row { display: flex; gap: 8px; align-items: center; }
+  .grow { flex: 1; min-width: 0; }
+  .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 10px; padding: 8px 12px; cursor: pointer; font-size: 14px; }
+  .btn:disabled { opacity: .45; }
+  .btn.primary { background: var(--accent); color: #1a1500; border-color: var(--accent); font-weight: 700; }
+  .btn.go { background: var(--buy); color: #04140b; border-color: var(--buy); font-weight: 700; }
+  .btn.danger { color: var(--pass); }
+  .btn.small { padding: 5px 10px; font-size: 13px; }
+  .capture { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin: 4px 0 6px; }
+  .capture .btn { padding: 16px 8px; font-size: 16px; border-radius: 14px; }
+  .hint { color: var(--muted); font-size: 12px; margin: 4px 2px 10px; }
+  .chips { display: flex; gap: 6px; margin: 10px 0; overflow-x: auto; }
+  .chip { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .chip.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+  #banner { margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: #3a1d1d; color: #ffd6d3; font-size: 14px; }
+  #banner[hidden] { display: none; }
+  .empty { color: var(--muted); font-size: 13px; padding: 18px 4px; text-align: center; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 10px 0; }
+  .card.buy { border-color: var(--buy); box-shadow: 0 0 0 1px var(--buy) inset; }
   .head { display: flex; gap: 12px; }
-  .head img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; flex: none; background: #000; }
-  .name { font-weight: 700; font-size: 16px; line-height: 1.35; }
-  .tags { color: var(--muted); font-size: 13px; margin-top: 2px; }
-  .badge {
-    display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 999px;
-    font-weight: 700; font-size: 14px; color: #0d0d0f; background: var(--unknown);
-  }
-  .steal { background: var(--steal); } .good { background: var(--good); } .fair { background: var(--fair); }
-  .pricey { background: var(--pricey); } .overpriced { background: var(--over); } .unknown { background: var(--unknown); color: var(--text); }
-  .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 6px; }
-  .num { background: #15151a; border-radius: 10px; padding: 8px; }
-  .num small { display: block; color: var(--muted); font-size: 11px; }
-  .num b { font-size: 16px; }
-  .plus { color: var(--good); } .minus { color: var(--over); }
+  .thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; flex: none; background: #000; }
+  .thumb.sm { width: 48px; height: 48px; border-radius: 6px; }
+  .name { font-weight: 700; font-size: 15px; line-height: 1.35; word-break: break-word; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 2px 10px; border-radius: 999px;
+    font-weight: 700; font-size: 14px; color: #0d0d0f; background: var(--unknown); }
+  .badge.buy { background: var(--buy); } .badge.maybe { background: var(--maybe); }
+  .badge.pass { background: var(--pass); } .badge.unknown { background: var(--unknown); color: var(--text); }
+  .pre { font-size: 11px; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
+  .profit { font-weight: 700; margin-left: 6px; font-size: 15px; }
+  .plus { color: var(--buy); } .minus { color: var(--pass); }
+  .status { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .status.err { color: var(--pass); }
+  .spinner { display: inline-block; width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px;
+    border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: 14px; }
+  .flow .arrow { color: var(--muted); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .done-mark { color: var(--buy); font-weight: 700; font-size: 14px; align-self: center; }
+  details { margin-top: 8px; }
+  summary { color: var(--muted); font-size: 13px; cursor: pointer; padding: 4px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+  th, td { text-align: right; padding: 5px 4px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
   .meta { color: var(--muted); font-size: 12px; margin: 6px 0; }
-  .summary { margin: 8px 0; }
-  .caution { color: var(--pricey); font-size: 13px; margin: 6px 0; }
-  h3 { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
+  .caution { color: var(--maybe); font-size: 13px; margin: 6px 0; }
+  .reasons { margin: 6px 0; padding-left: 18px; font-size: 13px; }
   ul.sources { list-style: none; margin: 0; padding: 0; }
-  ul.sources li { padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
-  ul.sources a { color: var(--fair); text-decoration: none; word-break: break-all; }
+  ul.sources li { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  a { color: var(--link); text-decoration: none; word-break: break-all; }
   .kind { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
-  .history-item { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
-  .history-item img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: #000; flex: none; }
-  .history-item .t { flex: 1; min-width: 0; }
-  .history-item .t div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .history-item .t small { color: var(--muted); }
-  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+
+  .item { display: flex; gap: 10px; align-items: center; padding: 10px 2px; border-top: 1px solid var(--line); cursor: pointer; }
+  .item .t { flex: 1; min-width: 0; }
+  .item .t div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .t small { color: var(--muted); }
+  .item .r { text-align: right; font-size: 13px; flex: none; }
+  .pill { display: inline-block; font-size: 11px; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.stock { color: var(--accent); border-color: var(--accent); }
+  .pill.listed { color: var(--link); border-color: var(--link); }
+  .pill.sold { color: var(--buy); border-color: var(--buy); }
+
+  .sheet { position: fixed; inset: 0; z-index: 30; background: var(--bg); overflow-y: auto;
+    padding: env(safe-area-inset-top) 14px calc(30px + env(safe-area-inset-bottom)); }
+  .sheet[hidden] { display: none; }
+  .sheet-top { position: sticky; top: 0; background: var(--bg); display: flex; align-items: center; gap: 8px; padding: 12px 0 8px; z-index: 1; }
+  h3 { font-size: 13px; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  .in { width: 100%; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 15px; }
+  textarea.in { min-height: 70px; resize: vertical; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .copy { position: relative; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 4px 0 10px;
+    white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+  .copy-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .tile small { display: block; color: var(--muted); font-size: 12px; }
+  .tile b { font-size: 20px; font-weight: 600; }
+  .hero { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 10px 0; }
+  .hero small { color: var(--muted); font-size: 13px; }
+  .hero b { display: block; font-size: 48px; font-weight: 600; line-height: 1.1; margin: 4px 0; }
+  .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 40;
+    background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 999px; font-size: 14px; pointer-events: none; }
+  .toast[hidden] { display: none; }
 </style>
 </head>
 <body>
-<header><h1>Record Scout</h1><span>レコードを撮って相場チェック</span></header>
+<header>
+  <h1>Record Scout</h1>
+  <label class="shop"><span>店</span><input id="shopInput" placeholder="今いる店（任意）" maxlength="60" autocomplete="off"></label>
+</header>
+<div id="banner" hidden></div>
 
-<button class="capture" id="captureBtn">📷 撮影して査定</button>
-<input type="file" id="fileInput" accept="image/*" capture="environment" hidden>
-<div id="status"></div>
-<div id="current"></div>
+<!-- ───────── ディグ ───────── -->
+<section id="tab-dig">
+  <div class="capture">
+    <button class="btn primary" id="shootBtn">📷 撮って査定</button>
+    <button class="btn" id="pickBtn">🖼 まとめて</button>
+  </div>
+  <input type="file" id="shootInput" accept="image/*" capture="environment" hidden>
+  <input type="file" id="pickInput" accept="image/*" multiple hidden>
+  <div class="hint">結果を待たずに次々撮れます（同時に 3 枚まで査定）。速報 → 相場確定の順に更新されます。</div>
+  <div class="chips" id="digFilter">
+    <button class="chip on" data-f="all">すべて</button>
+    <button class="chip" data-f="buy">買いだけ</button>
+    <button class="chip" data-f="bought">仕入れ済み</button>
+  </div>
+  <div id="feed"></div>
+</section>
 
-<h3>履歴</h3>
-<div id="history"><div class="empty">まだありません</div></div>
+<!-- ───────── 在庫 ───────── -->
+<section id="tab-inv" hidden>
+  <div class="chips" id="invFilter">
+    <button class="chip on" data-s="stock">在庫</button>
+    <button class="chip" data-s="listed">出品中</button>
+    <button class="chip" data-s="sold">売却済</button>
+    <button class="chip" data-s="">すべて</button>
+  </div>
+  <div id="invList"></div>
+</section>
+
+<!-- ───────── 収支 ───────── -->
+<section id="tab-stats" hidden>
+  <div id="stats"></div>
+</section>
+
+<div class="sheet" id="sheet" hidden></div>
+<div class="toast" id="toast" hidden></div>
+
+<nav class="tabs">
+  <button data-tab="dig" class="on"><b>💿</b>ディグ</button>
+  <button data-tab="inv"><b>📦</b>在庫</button>
+  <button data-tab="stats"><b>💴</b>収支</button>
+</nav>
 
 <script>
 (() => {
-  const params = new URLSearchParams(location.search);
-  const token = params.get("token");
-  const api = (path) => token ? `${path}?token=${encodeURIComponent(token)}` : path;
+  // ── 共通 ──
+  const token = new URLSearchParams(location.search).get("token");
+  const withToken = (path) => {
+    if (!token) return path;
+    return path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token);
+  };
+  async function api(method, path, body) {
+    const res = await fetch(withToken(path), {
+      method,
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { /* HTML のエラーなど */ }
+    if (res.status === 401) { showBanner("合言葉（URL の ?token=）が違います"); throw new Error("unauthorized"); }
+    if (!res.ok) throw new Error((data && data.error) || `サーバーエラー (${res.status})`);
+    return data;
+  }
 
   const $ = (id) => document.getElementById(id);
-  const btn = $("captureBtn"), input = $("fileInput"), statusEl = $("status"), current = $("current");
-  let history = [];
-
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : null;
-  const img = (src, fallback = "") => /^(data:image\/|blob:)/.test(src || "") ? `<img src="${esc(src)}" alt="">` : fallback;
-  const money = (v, cur) => {
-    if (v == null) return "—";
+  const thumb = (src, cls = "thumb") => /^(data:image\/|blob:)/.test(src || "")
+    ? `<img class="${cls}" src="${esc(src)}" alt="">` : `<div class="${cls}"></div>`;
+  let currency = "JPY";
+  const money = (v, cur = currency) => {
+    if (v == null || Number.isNaN(v)) return "—";
     const n = Math.round(v);
-    if ((cur || "").toUpperCase() === "JPY") return "¥" + n.toLocaleString("ja-JP");
+    if ((cur || "").toUpperCase() === "JPY") return (n < 0 ? "−¥" : "¥") + Math.abs(n).toLocaleString("ja-JP");
     try { return new Intl.NumberFormat("en-US", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(n); }
     catch { return n.toLocaleString() + " " + cur; }
   };
+  const signed = (v, cur) => v == null ? "—" : (v >= 0 ? "+" : "−") + money(Math.abs(v), cur).replace(/^−/, "");
+  const signCls = (v) => v == null ? "" : v >= 0 ? "plus" : "minus";
+  const pct = (r) => r == null ? "—" : Math.round(r * 100) + "%";
+  const CH = { yahoo: "ヤフオク", mercari: "メルカリ", discogs: "Discogs", ebay: "eBay", shop: "中古店", other: "その他" };
   const CONF = { high: "高", medium: "中", low: "低" };
+  const SPEED = { fast: "速い", normal: "普通", slow: "遅い", unknown: "不明" };
   const BASIS = { sold: "落札・販売済み", listings: "出品中の価格", mixed: "販売済み＋出品中", estimate: "推定" };
   const KIND = { sold: "売れた", listing: "出品中", shop: "店頭", reference: "参考" };
-  const DOT = { steal: "var(--steal)", good: "var(--good)", fair: "var(--fair)", pricey: "var(--pricey)", overpriced: "var(--over)", unknown: "var(--unknown)" };
-
-  function setStatus(text, { busy = false, error = false } = {}) {
-    statusEl.className = error ? "error" : "";
-    statusEl.innerHTML = (busy ? '<span class="spinner"></span>' : "") + esc(text);
-  }
-
+  const STATUS = { stock: "在庫", listed: "出品中", sold: "売却済" };
   const recordName = (r) => r.artist && r.title ? `${r.artist} / ${r.title}` : (r.title || r.artist || "不明な盤");
   const tags = (r) => [
-    r.media !== "unknown" && r.media !== "other" ? r.media : "",
-    r.pressing, r.obi === "yes" ? "帯付" : r.obi === "no" ? "帯なし" : "", r.catalog_number,
+    r.media && r.media !== "unknown" && r.media !== "other" ? r.media : "",
+    r.pressing, r.obi === "yes" ? "帯付" : r.obi === "no" ? "帯なし" : "", r.catalog_number, r.year,
   ].filter(Boolean).join(" ・ ");
 
-  function partialCard(rec, thumb) {
-    return `<div class="card"><div class="head">${img(thumb)}
-      <div><div class="name">${esc(recordName(rec))}</div><div class="tags">${esc(tags(rec))}</div>
-      <div class="meta">店頭 ${esc(rec.shop_price != null ? money(rec.shop_price, rec.shop_currency) : "値札なし")}
-      ${rec.shop_condition ? " ・ " + esc(rec.shop_condition) : ""}</div></div></div></div>`;
+  let settings = { channels: ["yahoo", "mercari", "discogs", "ebay"], channelCosts: {}, conditions: [], sleeveExtra: [], discogs: false };
+
+  function showBanner(text) { const b = $("banner"); b.textContent = text; b.hidden = !text; }
+  let toastTimer;
+  function toast(text) {
+    const t = $("toast"); t.textContent = text; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2200);
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta);
+      ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    toast("コピーしました");
   }
 
-  function fullCard(a) {
-    const r = a.recognition, m = a.market, v = a.verdict, d = a.discogs;
-    const cur = m ? m.currency : r.shop_currency;
-    let html = `<div class="card"><div class="head">${img(a.thumbnail)}
-      <div><div class="name">${esc(recordName(r))}</div><div class="tags">${esc(tags(r))}</div>
-      <span class="badge ${esc(v.level)}">${esc(v.label)}</span></div></div>
-      <div class="nums">
-        <div class="num"><small>店頭</small><b>${esc(money(v.shopPrice ?? r.shop_price, r.shop_currency))}</b></div>
-        <div class="num"><small>相場（中央値）</small><b>${esc(m ? money(m.typical, m.currency) : "—")}</b></div>
-        <div class="num"><small>差額</small><b class="${v.margin == null ? "" : v.margin >= 0 ? "plus" : "minus"}">${v.margin == null ? "—" : (v.margin >= 0 ? "+" : "−") + esc(money(Math.abs(v.margin), cur))}</b></div>
-      </div>`;
+  // ── タブ ──
+  let tab = "dig";
+  document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => {
+    tab = b.dataset.tab;
+    document.querySelectorAll("nav.tabs button").forEach((x) => x.classList.toggle("on", x === b));
+    for (const t of ["dig", "inv", "stats"]) $("tab-" + t).hidden = t !== tab;
+    if (tab === "inv") loadInventory();
+    if (tab === "stats") loadStats();
+    window.scrollTo({ top: 0 });
+  }));
+
+  // ── 店 ──
+  const shopInput = $("shopInput");
+  shopInput.addEventListener("change", async () => {
+    try { await api("PUT", "/api/settings", { shop: shopInput.value }); toast(shopInput.value ? `店: ${shopInput.value}` : "店をクリア"); }
+    catch (e) { toast(e.message); }
+  });
+
+  // ══════════ ディグ ══════════
+  /** 画面に出しているスキャン（新しい順）。key はサーバーの id か、送信中の仮 id */
+  let scans = [];
+  let digFilter = "all";
+  const MAX_PARALLEL = 3;
+  let inFlight = 0;
+  const queue = [];
+  let seq = 0;
+
+  function dealBadge(deal) {
+    const pre = deal.preliminary ? '<span class="pre">速報</span>' : "";
+    return `<span class="badge ${esc(deal.decision)}">${esc(deal.label)} ${pre}</span>` +
+      (deal.best ? `<span class="profit ${signCls(deal.best.profit)}">${esc(signed(deal.best.profit))}</span>` : "");
+  }
+
+  function channelTable(deal) {
+    if (!deal.options || !deal.options.length) return "";
+    return `<table><tr><th>販路</th><th>売値</th><th>手数料+送料</th><th>利益</th><th>利益率</th></tr>` +
+      deal.options.map((o) => `<tr><td>${esc(CH[o.channel] || o.channel)}</td><td>${esc(money(o.price))}</td>
+        <td>${esc(money(o.fee + o.fixedCost))}</td><td class="${signCls(o.profit)}">${esc(signed(o.profit))}</td><td>${esc(pct(o.roi))}</td></tr>`).join("") +
+      `</table>`;
+  }
+
+  function marketDetails(a) {
+    const m = a.market, r = a.recognition, d = a.discogs;
+    let html = "";
+    if (a.deal.reasons && a.deal.reasons.length) html += `<ul class="reasons">${a.deal.reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    html += channelTable(a.deal);
     if (m) {
-      html += `<div class="meta">相場 ${esc(money(m.low, m.currency))}〜${esc(money(m.high, m.currency))}
-        ・ ${esc(BASIS[m.basis] || m.basis)} ${esc(m.sample_size)}件 ・ 確度 ${esc(CONF[m.confidence] || m.confidence)}</div>
-        <div class="meta">対象: ${esc(m.matched_release)}</div>
-        <div class="summary">${esc(m.summary)}</div>`;
+      html += `<div class="meta">相場 ${esc(money(m.low, m.currency))}〜${esc(money(m.high, m.currency))}（中央 ${esc(money(m.typical, m.currency))}）
+        ・ ${esc(BASIS[m.basis] || m.basis)} ${esc(m.sample_size)}件 ・ 確度 ${esc(CONF[m.confidence] || m.confidence)} ・ 売れ行き ${esc(SPEED[m.sell_speed] || "不明")}
+        ${a.marketSource === "cache" && a.cachedAt ? ` ・ 保存済み相場（${esc(new Date(a.cachedAt).toLocaleDateString("ja-JP"))}）` : ""}</div>
+        <div class="meta">対象: ${esc(m.matched_release)}</div><div style="font-size:14px">${esc(m.summary)}</div>`;
       if (m.caution) html += `<div class="caution">⚠ ${esc(m.caution)}</div>`;
+      if (m.channels && m.channels.length) {
+        html += `<h3>販路別の相場</h3><table><tr><th>販路</th><th>相場</th><th></th></tr>` + m.channels.map((c) =>
+          `<tr><td>${esc(CH[c.channel] || c.channel)}</td><td>${esc(money(c.typical, m.currency))}</td><td style="text-align:left;white-space:normal;color:var(--muted)">${esc(c.note)}</td></tr>`).join("") + `</table>`;
+      }
+      if (m.sources && m.sources.length) {
+        html += `<h3>根拠</h3><ul class="sources">` + m.sources.map((s) => {
+          const url = safeUrl(s.url);
+          const site = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(s.site)}</a>` : esc(s.site);
+          return `<li>${site}<span class="kind">${esc(KIND[s.kind] || s.kind)}</span> ${s.price != null ? "<b>" + esc(money(s.price, m.currency)) + "</b>" : ""}
+            <div class="meta">${esc(s.note)}</div></li>`;
+        }).join("") + `</ul>`;
+      }
+    } else if (a.marketSource === "skipped") {
+      html += `<div class="meta">速報で利益が見込めないため、Web での相場調査は省きました。</div>`;
     }
-    if (v.note) html += `<div class="meta">${esc(v.note)}</div>`;
     if (a.error) html += `<div class="caution">相場調査エラー: ${esc(a.error)}</div>`;
-    if (m && m.sources.length) {
-      html += `<h3>根拠</h3><ul class="sources">` + m.sources.map((s) => {
-        const url = safeUrl(s.url);
-        const site = url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(s.site)}</a>` : esc(s.site);
-        return `<li>${site}<span class="kind">${esc(KIND[s.kind] || s.kind)}</span> ${s.price != null ? "<b>" + esc(money(s.price, m.currency)) + "</b>" : ""}
-          <div class="meta">${esc(s.note)}</div></li>`;
-      }).join("") + `</ul>`;
-    }
     if (d) {
-      html += `<h3>Discogs</h3><div class="meta"><a href="${esc(safeUrl(d.url) || "#")}" target="_blank" rel="noopener" style="color:var(--fair)">${esc(d.title)}</a>
+      html += `<h3>Discogs</h3><div class="meta"><a href="${esc(safeUrl(d.url) || "#")}" target="_blank" rel="noopener">${esc(d.title || "リリース " + d.releaseId)}</a>
         ${esc([d.country, d.year, d.catno].filter(Boolean).join(" ・ "))}<br>
         出品 ${esc(d.numForSale ?? "—")}件 ・ 最安 ${esc(d.lowestPrice != null ? money(d.lowestPrice, d.lowestPriceCurrency) : "—")}
         ・ 持っている人 ${esc(d.have ?? "—")} / 欲しい人 ${esc(d.want ?? "—")}</div>`;
     }
     if (r.price_tag_text) html += `<div class="meta">値札: ${esc(r.price_tag_text)}</div>`;
-    html += `<div class="meta">${esc(new Date(a.createdAt).toLocaleString("ja-JP"))}</div></div>`;
+    html += `<div class="meta">${esc(a.shop ? a.shop + " ・ " : "")}${esc(new Date(a.createdAt).toLocaleString("ja-JP"))}</div>`;
     return html;
   }
 
-  function renderHistory() {
-    const el = $("history");
-    if (!history.length) { el.innerHTML = '<div class="empty">まだありません</div>'; return; }
-    el.innerHTML = history.map((a, i) => `<div class="history-item" data-i="${i}">
-      ${img(a.thumbnail, "<img alt=''>")}
-      <div class="t"><div>${esc(recordName(a.recognition))}</div>
-      <small>店頭 ${esc(money(a.verdict.shopPrice ?? a.recognition.shop_price, a.recognition.shop_currency))}
-      ・ 相場 ${esc(a.market ? money(a.market.typical, a.market.currency) : "—")}</small></div>
-      <span class="dot" style="background:${DOT[a.verdict.level] || DOT.unknown}"></span></div>`).join("");
-    el.querySelectorAll(".history-item").forEach((item) => item.addEventListener("click", () => {
-      current.innerHTML = fullCard(history[Number(item.dataset.i)]);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }));
+  function scanCard(s) {
+    if (s.phase === "error") {
+      return `<div class="card"><div class="head">${thumb(s.thumb)}<div class="grow"><div class="name">査定できませんでした</div>
+        <div class="status err">${esc(s.message)}</div></div></div></div>`;
+    }
+    if (s.phase === "notfound") {
+      return `<div class="card"><div class="head">${thumb(s.thumb)}<div class="grow"><div class="name">レコードが見つかりません</div>
+        <div class="status">ジャケットか値札を正面から撮ってください</div></div></div></div>`;
+    }
+    const r = s.recognition;
+    if (!r) {
+      return `<div class="card"><div class="head">${thumb(s.thumb)}<div class="grow"><div class="name">#${s.n}</div>
+        <div class="status"><span class="spinner"></span>${esc(s.phase === "upload" ? "送信中…" : "レコードと値札を読み取り中…")}</div></div></div></div>`;
+    }
+    const a = s.appraisal;
+    const deal = a ? a.deal : s.quick;
+    const shopPrice = r.shop_price != null ? money(r.shop_price, r.shop_currency) : "値札なし";
+    const best = deal && deal.best;
+    let html = `<div class="card ${a && deal.decision === "buy" ? "buy" : ""}" data-key="${esc(s.key)}">
+      <div class="head">${thumb(a && a.thumbnail ? a.thumbnail : s.thumb)}<div class="grow">
+        <div class="name">${esc(recordName(r))}</div><div class="sub">${esc(tags(r))}</div>
+        ${deal ? dealBadge(deal) : ""}</div></div>
+      <div class="flow"><span>店頭 <b>${esc(shopPrice)}</b></span>
+        ${best ? `<span class="arrow">→</span><span>${esc(CH[best.channel] || best.channel)} <b>${esc(money(best.price))}</b></span>` : ""}
+        ${!best && r.quick_estimate != null && !a ? `<span class="arrow">→</span><span>見当 ~${esc(money(r.quick_estimate, r.shop_currency))}</span>` : ""}
+        ${r.shop_condition ? `<span class="sub">（${esc(r.shop_condition)}）</span>` : ""}</div>`;
+    if (!a) {
+      html += `<div class="status"><span class="spinner"></span>${esc(s.phase === "researching" ? "相場を Web で調査中…（30 秒〜1 分）" : "確認中…")}</div></div>`;
+      return html;
+    }
+    html += `<div class="actions">`;
+    html += s.bought
+      ? `<span class="done-mark">✓ 仕入れ済み</span>`
+      : `<button class="btn small ${deal.decision === "buy" ? "go" : ""}" data-act="buy">買った</button>`;
+    if (a.marketSource === "skipped" || a.marketSource === "failed") {
+      html += `<button class="btn small" data-act="research" ${s.busy ? "disabled" : ""}>${s.busy ? '<span class="spinner"></span>調査中' : "詳しく調べる"}</button>`;
+    }
+    html += `</div><details ${s.open ? "open" : ""}><summary>内訳・根拠</summary>${marketDetails(a)}</details></div>`;
+    return html;
   }
 
-  async function loadHistory() {
-    try {
-      const res = await fetch(api("/api/history"));
-      if (res.status === 401) { setStatus("合言葉（?token=）が違います", { error: true }); return; }
-      history = (await res.json()).items || [];
-      renderHistory();
-    } catch { /* オフラインなど */ }
+  function visibleScans() {
+    return scans.filter((s) => {
+      if (digFilter === "buy") return s.appraisal && s.appraisal.deal.decision === "buy";
+      if (digFilter === "bought") return s.bought;
+      return true;
+    });
   }
+
+  function renderFeed() {
+    const list = visibleScans();
+    // 開いている詳細を保つ
+    document.querySelectorAll("#feed details[open]").forEach((d) => {
+      const key = d.closest(".card")?.dataset.key; const s = scans.find((x) => x.key === key); if (s) s.open = true;
+    });
+    document.querySelectorAll("#feed details:not([open])").forEach((d) => {
+      const key = d.closest(".card")?.dataset.key; const s = scans.find((x) => x.key === key); if (s) s.open = false;
+    });
+    $("feed").innerHTML = list.length ? list.map(scanCard).join("")
+      : `<div class="empty">${digFilter === "all" ? "まだスキャンがありません。レコードを撮ってみてください。" : "該当なし"}</div>`;
+  }
+
+  $("feed").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest("button[data-act]");
+    if (!btn) return;
+    const key = btn.closest(".card").dataset.key;
+    const s = scans.find((x) => x.key === key);
+    if (!s || !s.appraisal) return;
+    if (btn.dataset.act === "buy") await buy(s);
+    if (btn.dataset.act === "research") await research(s);
+  });
+
+  async function buy(s) {
+    const a = s.appraisal;
+    let price;
+    if (a.recognition.shop_price == null) {
+      const v = prompt("仕入れ値（税込）を入れてください");
+      if (v == null) return;
+      price = Number(v.replace(/[^\d.]/g, ""));
+      if (!(price >= 0)) return toast("金額が正しくありません");
+    }
+    try {
+      const item = await api("POST", `/api/scans/${encodeURIComponent(a.id)}/buy`, price != null ? { price } : {});
+      s.bought = true;
+      renderFeed();
+      toast(`仕入れに登録: ${money(item.purchasePrice, item.currency)}`);
+    } catch (e) { toast(e.message); }
+  }
+
+  async function research(s) {
+    s.busy = true; renderFeed();
+    try {
+      s.appraisal = await api("POST", `/api/scans/${encodeURIComponent(s.appraisal.id)}/research`);
+      s.open = true;
+    } catch (e) { toast(e.message); }
+    s.busy = false; renderFeed();
+  }
+
+  document.querySelectorAll("#digFilter .chip").forEach((c) => c.addEventListener("click", () => {
+    digFilter = c.dataset.f;
+    document.querySelectorAll("#digFilter .chip").forEach((x) => x.classList.toggle("on", x === c));
+    renderFeed();
+  }));
 
   /** 長辺 2000px の JPEG に縮小（向きは EXIF に合わせる） */
   async function shrink(file) {
@@ -195,16 +432,33 @@
     return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
   }
 
-  async function run(file) {
-    btn.disabled = true;
-    current.innerHTML = "";
-    setStatus("画像を準備中…", { busy: true });
-    let localThumb = null;
+  function enqueue(files) {
+    for (const file of files) {
+      const s = { key: "local-" + (++seq), n: seq, phase: "upload", thumb: null, file };
+      scans.unshift(s);
+      queue.push(s);
+    }
+    renderFeed();
+    pump();
+  }
+
+  function pump() {
+    while (inFlight < MAX_PARALLEL && queue.length) {
+      const s = queue.shift();
+      inFlight++;
+      run(s).finally(() => { inFlight--; pump(); });
+    }
+  }
+
+  async function run(s) {
     try {
-      const blob = await shrink(file);
-      localThumb = URL.createObjectURL(blob);
-      const res = await fetch(api("/api/appraise"), { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
-      if (!res.ok) throw new Error(res.status === 401 ? "合言葉（?token=）が違います" : `サーバーエラー (${res.status})`);
+      const blob = await shrink(s.file);
+      delete s.file;
+      s.thumb = URL.createObjectURL(blob);
+      s.phase = "recognizing"; renderFeed();
+      const res = await fetch(withToken("/api/appraise"), { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+      if (res.status === 401) { showBanner("合言葉（URL の ?token=）が違います"); throw new Error("合言葉が違います"); }
+      if (!res.ok) throw new Error(`サーバーエラー (${res.status})`);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
@@ -216,39 +470,319 @@
         while ((nl = buf.indexOf("\n")) >= 0) {
           const line = buf.slice(0, nl).trim();
           buf = buf.slice(nl + 1);
-          if (line) handle(JSON.parse(line), localThumb);
+          if (line) onEvent(s, JSON.parse(line));
         }
       }
-    } catch (err) {
-      setStatus(err.message || "エラーが発生しました", { error: true });
-    } finally {
-      btn.disabled = false;
-      input.value = "";
+      if (!s.appraisal && s.phase !== "error" && s.phase !== "notfound") throw new Error("接続が切れました");
+    } catch (e) {
+      s.phase = "error"; s.message = e.message || "エラーが発生しました"; renderFeed();
     }
   }
 
-  function handle(e, thumb) {
+  function onEvent(s, e) {
     switch (e.stage) {
-      case "recognizing": setStatus("レコードと値札を読み取り中…", { busy: true }); break;
-      case "recognized": current.innerHTML = partialCard(e.recognition, thumb); break;
-      case "researching": setStatus("相場を Web で調べています…（30 秒〜1 分ほど）", { busy: true }); break;
-      case "error": setStatus(e.message, { error: true }); break;
+      case "recognizing": s.phase = "recognizing"; break;
+      case "quick": s.phase = "quick"; s.recognition = e.recognition; s.quick = e.quick; break;
+      case "researching": s.phase = "researching"; break;
+      case "error": s.phase = "error"; s.message = e.message; break;
       case "done":
-        if (!e.appraisal.recognition.found) {
-          setStatus("レコードが見つかりませんでした。ジャケットか値札を正面から撮ってください。", { error: true });
-          return;
-        }
-        setStatus("");
-        current.innerHTML = fullCard(e.appraisal);
-        history.unshift(e.appraisal);
-        renderHistory();
+        if (!e.appraisal.recognition.found) { s.phase = "notfound"; break; }
+        s.phase = "done"; s.appraisal = e.appraisal; s.recognition = e.appraisal.recognition;
+        s.key = e.appraisal.id;
+        if (e.appraisal.deal.decision === "buy" && navigator.vibrate) navigator.vibrate([80, 60, 80]);
         break;
     }
+    renderFeed();
   }
 
-  btn.addEventListener("click", () => input.click());
-  input.addEventListener("change", () => input.files[0] && run(input.files[0]));
-  loadHistory();
+  $("shootBtn").addEventListener("click", () => $("shootInput").click());
+  $("pickBtn").addEventListener("click", () => $("pickInput").click());
+  for (const id of ["shootInput", "pickInput"]) {
+    $(id).addEventListener("change", (ev) => { enqueue([...ev.target.files]); ev.target.value = ""; });
+  }
+
+  async function loadScans() {
+    try {
+      const { items } = await api("GET", "/api/scans");
+      const local = scans.filter((s) => !s.appraisal);
+      scans = [...local, ...items.map((a) => ({
+        key: a.id, phase: "done", appraisal: a, recognition: a.recognition, bought: a.bought,
+      }))];
+      renderFeed();
+    } catch { /* オフラインなど */ }
+  }
+
+  // ══════════ 在庫 ══════════
+  let invStatus = "stock";
+  let inventory = [];
+
+  document.querySelectorAll("#invFilter .chip").forEach((c) => c.addEventListener("click", () => {
+    invStatus = c.dataset.s;
+    document.querySelectorAll("#invFilter .chip").forEach((x) => x.classList.toggle("on", x === c));
+    loadInventory();
+  }));
+
+  async function loadInventory() {
+    try {
+      inventory = (await api("GET", "/api/inventory" + (invStatus ? "?status=" + invStatus : ""))).items;
+      renderInventory();
+    } catch (e) { $("invList").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+
+  function itemLine(x) {
+    if (x.status === "sold" && x.sale) {
+      return `<span class="${signCls(x.sale.profit)}"><b>${esc(signed(x.sale.profit, x.currency))}</b></span><br><small class="sub">${esc(CH[x.sale.channel])} ${esc(money(x.sale.price, x.currency))}</small>`;
+    }
+    const exp = x.expected;
+    return `${exp ? `<span class="${signCls(exp.profit)}">見込 ${esc(signed(exp.profit, x.currency))}</span>` : "見込 —"}<br>
+      <small class="sub">${x.listed ? esc(CH[x.listed.channel]) + " " + esc(money(x.listed.price, x.currency)) : "仕入 " + esc(money(x.purchasePrice, x.currency))}</small>`;
+  }
+
+  function renderInventory() {
+    const el = $("invList");
+    if (!inventory.length) {
+      el.innerHTML = `<div class="empty">${invStatus === "stock" ? "在庫はありません。ディグで「買った」を押すとここに入ります。" : "該当なし"}</div>`;
+      return;
+    }
+    el.innerHTML = inventory.map((x) => `<div class="item" data-id="${esc(x.id)}">${thumb(x.thumbnail, "thumb sm")}
+      <div class="t"><div>${esc(recordName(x.record))}</div>
+      <small><span class="pill ${esc(x.status)}">${esc(STATUS[x.status])}</span> ${esc(x.boughtAt.slice(0, 10))}${x.shop ? " ・ " + esc(x.shop) : ""}</small></div>
+      <div class="r">${itemLine(x)}</div></div>`).join("");
+  }
+
+  $("invList").addEventListener("click", (ev) => {
+    const row = ev.target.closest(".item");
+    if (row) openItem(row.dataset.id);
+  });
+
+  // ── 在庫の詳細 ──
+  const sheet = $("sheet");
+  let current = null;
+
+  async function openItem(id) {
+    try { current = await api("GET", `/api/inventory/${encodeURIComponent(id)}`); }
+    catch (e) { return toast(e.message); }
+    renderItem();
+    sheet.hidden = false;
+    sheet.scrollTop = 0;
+    document.body.style.overflow = "hidden";
+  }
+  function closeItem() {
+    sheet.hidden = true;
+    document.body.style.overflow = "";
+    current = null;
+    loadInventory();
+  }
+
+  const options = (values, selected) => values.map((v) => `<option value="${esc(v)}" ${v === selected ? "selected" : ""}>${esc(v)}</option>`).join("");
+  const channelOptions = (selected) => settings.channels.map((c) => `<option value="${c}" ${c === selected ? "selected" : ""}>${esc(CH[c] || c)}</option>`).join("");
+  const copyBlock = (label, text) => text ? `<div class="copy-head"><span>${esc(label)}</span><button class="btn small" data-copy="${esc(text)}">コピー</button></div><div class="copy">${esc(text)}</div>` : "";
+
+  function listingHtml(k, cur) {
+    return `<div class="meta">おすすめ: <b style="color:var(--text)">${esc(CH[k.recommended_channel] || k.recommended_channel)}</b> ・ ${esc(k.reason)}</div>
+      <table><tr><th>販路</th><th>出品価格</th><th>開始価格</th></tr>${k.prices.map((p) =>
+        `<tr><td>${esc(CH[p.channel] || p.channel)}</td><td>${esc(money(p.list_price, cur))}</td><td>${esc(p.start_price != null ? money(p.start_price, cur) : "—")}</td></tr>
+         ${p.note ? `<tr><td colspan="3" style="text-align:left;white-space:normal;color:var(--muted);border-top:0">${esc(p.note)}</td></tr>` : ""}`).join("")}</table>
+      ${copyBlock("ヤフオク タイトル", k.yahoo_title)}
+      ${copyBlock("メルカリ タイトル", k.mercari_title)}
+      ${copyBlock("説明文（日本語）", k.ja_description)}
+      ${copyBlock("ハッシュタグ", k.hashtags.map((h) => "#" + h).join(" "))}
+      ${copyBlock("Title (eBay)", k.en_title)}
+      ${copyBlock("Description (English)", k.en_description)}
+      ${copyBlock("Discogs コメント", k.discogs_comments)}
+      ${k.photo_checklist.length ? `<h3>撮る写真</h3><ul class="reasons">${k.photo_checklist.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+      ${k.shipping_note ? `<div class="meta">発送: ${esc(k.shipping_note)}</div>` : ""}`;
+  }
+
+  function renderItem() {
+    const x = current, cur = x.currency, c = x.condition;
+    const kitDiscogs = x.listing && x.listing.prices.find((p) => p.channel === "discogs");
+    const mDiscogs = x.market && x.market.channels.find((ch) => ch.channel === "discogs");
+    const discogsPrice = kitDiscogs ? kitDiscogs.list_price : mDiscogs ? mDiscogs.typical : "";
+    const costs = settings.channelCosts || {};
+    let html = `<div class="sheet-top"><button class="btn small" data-act="close">← 戻る</button>
+      <span class="grow"></span><span class="pill ${esc(x.status)}">${esc(STATUS[x.status])}</span></div>
+      <div class="head">${thumb(x.thumbnail)}<div class="grow"><div class="name">${esc(recordName(x.record))}</div>
+      <div class="sub">${esc(tags(x.record))}${x.record.label ? " ・ " + esc(x.record.label) : ""}</div>
+      <div class="sub">仕入 ${esc(x.boughtAt.slice(0, 10))}${x.shop ? " ・ " + esc(x.shop) : ""}</div></div></div>`;
+
+    if (x.sale) {
+      html += `<div class="card"><div class="sub">売却 ${esc(x.sale.soldAt.slice(0, 10))} ・ ${esc(CH[x.sale.channel])}</div>
+        <div class="flow">売値 <b>${esc(money(x.sale.price, cur))}</b> − 手数料 ${esc(money(x.sale.fee, cur))} − 送料等 ${esc(money(x.sale.fixedCost, cur))}
+        − 仕入 ${esc(money(x.purchasePrice, cur))} = <b class="${signCls(x.sale.profit)}">${esc(signed(x.sale.profit, cur))}</b></div></div>`;
+    } else if (x.expected) {
+      html += `<div class="card"><div class="sub">見込み（${esc(CH[x.expected.channel])} で ${esc(money(x.expected.price, cur))}）</div>
+        <div class="flow">利益 <b class="${signCls(x.expected.profit)}">${esc(signed(x.expected.profit, cur))}</b> ・ 利益率 ${esc(pct(x.expected.roi))}</div></div>`;
+    }
+    if (x.listed) {
+      const link = x.listed.discogsListingId ? ` ・ <a href="https://www.discogs.com/sell/item/${encodeURIComponent(x.listed.discogsListingId)}" target="_blank" rel="noopener">Discogs の出品を開く</a>` : "";
+      html += `<div class="meta">出品 ${esc(x.listed.listedAt.slice(0, 10))} ・ ${esc(CH[x.listed.channel])} ${esc(money(x.listed.price, cur))}${link}</div>`;
+    }
+
+    html += `<h3>状態・仕入れ情報</h3>
+      <div class="grid2">
+        <div><label class="f">盤</label><select class="in" id="fMedia">${options(settings.conditions, c.media)}</select></div>
+        <div><label class="f">ジャケット</label><select class="in" id="fSleeve">${options([...settings.conditions, ...settings.sleeveExtra], c.sleeve)}</select></div>
+      </div>
+      <label class="f">付属品（帯・インサート等）</label><input class="in" id="fExtras" value="${esc(c.extras)}">
+      <label class="f">メモ（キズ・ノイズ・試聴の有無など。出品文に使います）</label><textarea class="in" id="fNotes">${esc(c.notes)}</textarea>
+      <div class="grid2">
+        <div><label class="f">仕入れ値（${esc(cur)}）</label><input class="in" id="fPrice" type="number" inputmode="numeric" value="${esc(x.purchasePrice)}"></div>
+        <div><label class="f">Discogs リリース ID</label><input class="in" id="fRelease" type="number" inputmode="numeric" value="${esc(x.discogsReleaseId ?? "")}"></div>
+      </div>
+      ${x.discogsReleaseId ? `<div class="meta"><a href="https://www.discogs.com/release/${encodeURIComponent(x.discogsReleaseId)}" target="_blank" rel="noopener">Discogs でリリースを確認</a>（盤が違えば ID を直してください）</div>` : ""}
+      <div class="actions"><button class="btn" data-act="save">保存</button></div>`;
+
+    if (x.status !== "sold") {
+      html += `<h3>出品データ</h3>
+        <div class="actions"><button class="btn primary" data-act="listing">${x.listing ? "出品文を作り直す" : "出品文を作る"}</button></div>
+        <div id="listingBox">${x.listing ? listingHtml(x.listing, cur) : `<div class="meta">状態とメモを保存してから作ると、説明文に反映されます。</div>`}</div>`;
+
+      html += `<h3>Discogs に出品</h3>`;
+      if (settings.discogs) {
+        html += `<div class="grid2">
+            <div><label class="f">価格（${esc(cur)}）</label><input class="in" id="dPrice" type="number" inputmode="numeric" value="${esc(discogsPrice ?? "")}"></div>
+            <div><label class="f">公開</label><select class="in" id="dStatus">
+              <option value="Draft" ${settings.discogsListingStatus === "Draft" ? "selected" : ""}>下書き（Draft）</option>
+              <option value="For Sale" ${settings.discogsListingStatus === "For Sale" ? "selected" : ""}>すぐ販売（For Sale）</option></select></div>
+          </div>
+          <div class="actions"><button class="btn" data-act="discogs" ${x.discogsReleaseId ? "" : "disabled"}>Discogs に出品</button></div>
+          ${x.discogsReleaseId ? "" : `<div class="meta">リリース ID を入れて保存すると出品できます。</div>`}`;
+      } else {
+        html += `<div class="meta">サーバーに DISCOGS_TOKEN を設定すると、ここから出品できます。</div>`;
+      }
+
+      html += `<h3>自分で出品した（ヤフオク・メルカリなど）</h3>
+        <div class="grid2"><div><label class="f">販路</label><select class="in" id="lChannel">${channelOptions(x.listed ? x.listed.channel : x.expected ? x.expected.channel : "yahoo")}</select></div>
+        <div><label class="f">出品価格</label><input class="in" id="lPrice" type="number" inputmode="numeric" value="${esc(x.listed ? x.listed.price : x.expected ? x.expected.price : "")}"></div></div>
+        <div class="actions"><button class="btn" data-act="listed">出品を記録</button></div>`;
+
+      const sc = x.listed ? x.listed.channel : x.expected ? x.expected.channel : "yahoo";
+      html += `<h3>売れた</h3>
+        <div class="grid2"><div><label class="f">販路</label><select class="in" id="sChannel">${channelOptions(sc)}</select></div>
+        <div><label class="f">売値</label><input class="in" id="sPrice" type="number" inputmode="numeric" value="${esc(x.listed ? x.listed.price : "")}"></div></div>
+        <label class="f">送料など（手数料以外の実費）</label><input class="in" id="sFixed" type="number" inputmode="numeric" value="${esc(costs[sc] ? costs[sc].fixedCost : "")}">
+        <div class="meta" id="sPreview"></div>
+        <div class="actions"><button class="btn go" data-act="sold">売れたを記録</button></div>`;
+    }
+
+    html += `<h3>相場（仕入れ時）</h3>${x.market ? `<div class="meta">${esc(money(x.market.low, x.market.currency))}〜${esc(money(x.market.high, x.market.currency))}（中央 ${esc(money(x.market.typical, x.market.currency))}）・ ${esc(x.market.summary)}</div>` : `<div class="meta">相場データなし（速報のみ）</div>`}
+      <div class="actions" style="margin-top:24px"><button class="btn danger" data-act="delete">この在庫を削除</button></div>`;
+    sheet.innerHTML = html;
+    updateSoldPreview();
+  }
+
+  function updateSoldPreview() {
+    const el = $("sPreview");
+    if (!el || !current) return;
+    const ch = $("sChannel").value, price = Number($("sPrice").value), fixed = Number($("sFixed").value || 0);
+    const cost = (settings.channelCosts || {})[ch];
+    if (!(price > 0) || !cost) { el.textContent = ""; return; }
+    const fee = Math.round(price * cost.feeRate);
+    const profit = price - fee - fixed - current.purchasePrice;
+    el.innerHTML = `手数料 ${esc(money(fee, current.currency))}（${Math.round(cost.feeRate * 100)}%）→ 利益 <b class="${signCls(profit)}">${esc(signed(profit, current.currency))}</b>`;
+  }
+
+  sheet.addEventListener("input", (ev) => {
+    if (["sPrice", "sFixed"].includes(ev.target.id)) updateSoldPreview();
+  });
+  sheet.addEventListener("change", (ev) => {
+    if (ev.target.id === "sChannel") {
+      const cost = (settings.channelCosts || {})[ev.target.value];
+      if (cost) $("sFixed").value = cost.fixedCost;
+      updateSoldPreview();
+    }
+  });
+
+  sheet.addEventListener("click", async (ev) => {
+    const copyBtn = ev.target.closest("button[data-copy]");
+    if (copyBtn) return copyText(copyBtn.dataset.copy);
+    const btn = ev.target.closest("button[data-act]");
+    if (!btn || !current) return;
+    const id = encodeURIComponent(current.id);
+    const act = btn.dataset.act;
+    if (act === "close") return closeItem();
+    const num = (elId) => { const v = $(elId).value; return v === "" ? undefined : Number(v); };
+    const busy = (on, label) => { btn.disabled = on; if (label) btn.innerHTML = on ? '<span class="spinner"></span>' + esc(label) : esc(label); };
+    try {
+      if (act === "save") {
+        const release = $("fRelease").value;
+        current = await api("PATCH", `/api/inventory/${id}`, {
+          condition: { media: $("fMedia").value, sleeve: $("fSleeve").value, extras: $("fExtras").value, notes: $("fNotes").value },
+          purchasePrice: num("fPrice"),
+          discogsReleaseId: release === "" ? null : Number(release),
+        });
+        toast("保存しました");
+      } else if (act === "listing") {
+        const label = btn.textContent;
+        busy(true, "作成中…（数十秒）");
+        try { current = await api("POST", `/api/inventory/${id}/listing`); }
+        finally { busy(false, label); }
+        toast("出品文を作りました");
+      } else if (act === "discogs") {
+        const status = $("dStatus").value;
+        if (status === "For Sale" && !confirm("Discogs で今すぐ販売中にします。よろしいですか？")) return;
+        busy(true, "出品中…");
+        try { current = await api("POST", `/api/inventory/${id}/discogs`, { price: num("dPrice"), status }); }
+        finally { busy(false, "Discogs に出品"); }
+        toast(status === "Draft" ? "Discogs に下書きを作りました" : "Discogs に出品しました");
+      } else if (act === "listed") {
+        current = await api("POST", `/api/inventory/${id}/listed`, { channel: $("lChannel").value, price: num("lPrice") });
+        toast("出品を記録しました");
+      } else if (act === "sold") {
+        current = await api("POST", `/api/inventory/${id}/sold`, { channel: $("sChannel").value, price: num("sPrice"), fixedCost: num("sFixed") });
+        toast(`売却を記録: ${signed(current.sale.profit, current.currency)}`);
+      } else if (act === "delete") {
+        if (!confirm("この在庫を削除しますか？（元に戻せません）")) return;
+        await api("DELETE", `/api/inventory/${id}`);
+        toast("削除しました");
+        return closeItem();
+      }
+      renderItem();
+    } catch (e) { toast(e.message); }
+  });
+
+  // ══════════ 収支 ══════════
+  async function loadStats() {
+    const el = $("stats");
+    try {
+      const s = await api("GET", "/api/stats");
+      const cur = s.currency;
+      const costs = settings.channelCosts || {};
+      el.innerHTML = `
+        <div class="hero"><small>確定利益（売れた分）</small><b>${esc(signed(s.realizedProfit, cur))}</b>
+          <small>売上 ${esc(money(s.revenue, cur))} ・ 利益率 ${esc(pct(s.realizedRoi))} ・ 平均 ${s.avgDaysToSell == null ? "—" : esc(s.avgDaysToSell) + " 日"}で売却</small></div>
+        <div class="tiles">
+          <div class="tile"><small>在庫</small><b>${esc(s.counts.stock)} 枚</b></div>
+          <div class="tile"><small>出品中</small><b>${esc(s.counts.listed)} 枚</b></div>
+          <div class="tile"><small>売却済</small><b>${esc(s.counts.sold)} 枚</b></div>
+          <div class="tile"><small>仕入れ総額</small><b>${esc(money(s.invested, cur))}</b></div>
+          <div class="tile"><small>手元の在庫（仕入れ値）</small><b>${esc(money(s.stockCost, cur))}</b></div>
+          <div class="tile"><small>在庫の見込み利益</small><b>${esc(signed(s.expectedProfit, cur))}</b></div>
+        </div>
+        <h3>販路別（売却済）</h3>
+        ${s.byChannel.length ? `<table><tr><th>販路</th><th>枚数</th><th>売上</th><th>利益</th></tr>${s.byChannel.map((c) =>
+          `<tr><td>${esc(CH[c.channel] || c.channel)}</td><td>${esc(c.sold)}</td><td>${esc(money(c.revenue, cur))}</td><td>${esc(signed(c.profit, cur))}</td></tr>`).join("")}</table>`
+          : `<div class="meta">まだ売却はありません</div>`}
+        <div class="actions"><a class="btn" href="${esc(withToken("/api/export.csv"))}" download>⬇ 帳簿 CSV（Excel 用）</a></div>
+        <h3>判定の基準</h3>
+        <div class="meta">「買い」= 利益 ${esc(money(settings.minProfit, cur))} 以上 かつ 利益率 ${esc(pct(settings.minRoi))} 以上（相場の確度が低い・売れ行きが遅い盤は「要確認」）</div>
+        <table><tr><th>販路</th><th>手数料</th><th>送料など</th></tr>${settings.channels.map((c) => costs[c]
+          ? `<tr><td>${esc(CH[c])}</td><td>${esc(Math.round(costs[c].feeRate * 1000) / 10)}%</td><td>${esc(money(costs[c].fixedCost, cur))}</td></tr>` : "").join("")}</table>
+        <div class="meta">手数料はサーバーの CHANNEL_COSTS で変えられます。各サービスの最新の料金に合わせてください。</div>`;
+    } catch (e) { el.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+
+  // ── 起動 ──
+  (async () => {
+    try {
+      settings = await api("GET", "/api/settings");
+      currency = settings.currency || "JPY";
+      shopInput.value = settings.shop || "";
+    } catch { /* 401 はバナーで案内 */ }
+    renderFeed();
+    loadScans();
+  })();
 })();
 </script>
 </body>

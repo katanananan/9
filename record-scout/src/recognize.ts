@@ -1,5 +1,6 @@
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { AppraisalError, baseParams, getClient } from "./claude.js";
+import { config } from "./config.js";
 import type { PreparedImage } from "./image.js";
 import { RecognitionSchema, type Recognition } from "./types.js";
 
@@ -12,10 +13,16 @@ const SYSTEM = `あなたは中古レコード店のベテラン査定員です�
 - 値札は今の売値を読む（取り消し線や「○%OFF」があれば割引後の価格）。値札がなければ shop_price は null。
 - 日本の中古店の値札にある盤質表記（盤A/B/C、ジャケA/B、VG+/EX など）は shop_condition に入れる。
 - 文字が読めない項目は空文字にし、notes に何が見えにくかったかを書く。
-- search_query は、ヤフオクや Discogs で同じ盤の価格を探すときにそのまま使える検索語にする。`;
+- search_query は、ヤフオクや Discogs で同じ盤の価格を探すときにそのまま使える検索語にする。
+- quick_estimate は、検索せずに自分の知識だけで出す「この盤が中古で実際に売れる値段」の見当。
+  帯の有無・国・オリジナルか再発かで大きく変わるので、それを踏まえる。客はこの数字を見て数秒で次の盤に進むので、
+  見当がつかない盤や自信のない盤は無理に数字を出さず null にする。`;
 
 /** 写真からレコードと値札を読み取る（速さ優先で effort: low） */
-export async function recognizeRecord(image: PreparedImage): Promise<Recognition> {
+export async function recognizeRecord(
+  image: PreparedImage,
+  currency: string = config.currency,
+): Promise<Recognition> {
   const response = await getClient().beta.messages.parse({
     ...baseParams(),
     max_tokens: 16000,
@@ -29,7 +36,10 @@ export async function recognizeRecord(image: PreparedImage): Promise<Recognition
             type: "image",
             source: { type: "base64", media_type: image.mediaType, data: image.data },
           },
-          { type: "text", text: "このレコードを特定し、値札を読み取ってください。" },
+          {
+            type: "text",
+            text: `このレコードを特定し、値札を読み取ってください。値札が無いときの通貨は ${currency} です。`,
+          },
         ],
       },
     ],

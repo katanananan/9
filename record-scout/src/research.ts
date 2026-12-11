@@ -26,6 +26,10 @@ Web 検索で「この盤が実際にいくらで取引されているか」を�
 3. 次に出品中・店頭の価格: ディスクユニオン、Discogs マーケットプレイス、HMV record shop、レコファン など。新品で買える再発があればその価格も参考にする。
 4. 価格はすべて {CURRENCY} に換算する（外貨は今のおおよその為替で）。送料・セット売り・極端な外れ値は除く。
 5. typical は「状態が良い（VG+/EX、盤B 以上）単品」の中央値。帯付き・帯なしで相場が大きく違うなら、写真の盤に合う方を使う。
+6. 客は転売目的で仕入れるので、channels には販路ごと（ヤフオク・メルカリ・Discogs・eBay）の売れ値を分けて入れる。
+   日本盤の帯付きは海外（eBay・Discogs）で高く売れることがあるので、データがあれば必ず分けて書く。
+   中古店の販売価格は channel=shop として参考に入れる（中古店に売る値段ではない）。
+7. sell_speed は落札件数の多さ、Discogs の want の多さなどから「すぐ売れるか」を判断する。
 
 検索は必要な分だけにし、終わったら説明文は書かずに ${REPORT_TOOL} を 1 回だけ呼ぶ。`;
 
@@ -75,9 +79,10 @@ export function buildResearchPrompt(
     obi: rec.obi,
     shop_condition: rec.shop_condition,
     search_query: rec.search_query,
+    quick_estimate: rec.quick_estimate,
   };
   const lines = [
-    "店頭で見ているレコード（写真から読み取った情報）:",
+    "店頭で見ているレコード（写真から読み取った情報。quick_estimate は検索前の見当なので鵜呑みにしない）:",
     JSON.stringify(record, null, 2),
     "",
     `価格は ${currency} で報告してください。`,

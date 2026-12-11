@@ -1,10 +1,10 @@
 import type { Request } from "express";
 import { config } from "./config.js";
 import { RecordScoutApp } from "./glasses.js";
-import { History } from "./history.js";
+import { Services } from "./services.js";
 import { mountWebRoutes } from "./web/routes.js";
 
-// MentraOS 対応グラス（Mentra Live / Even Realities G1 など）で動かすときの入口
+// MentraOS 対応グラス（Mentra Live など）で動かすときの入口
 if (!config.packageName || !config.mentraApiKey) {
   console.error(
     "PACKAGE_NAME と MENTRAOS_API_KEY を .env に設定してください（console.mentra.glass で発行）。\n" +
@@ -13,13 +13,13 @@ if (!config.packageName || !config.mentraApiKey) {
   process.exit(1);
 }
 
-const history = new History(config.historyFile);
-const app = new RecordScoutApp(history);
+const services = new Services(config.dataDir);
+const app = new RecordScoutApp(services);
 
-// MentraOS アプリの Webview（スマホ側の画面）に履歴と詳細を出す。
+// MentraOS アプリの Webview（スマホ側の画面）で、スキャン・在庫・収支を扱う。
 // ユーザーは MentraOS の認証ミドルウェアが付ける authUserId で区別する
 mountWebRoutes(app.getExpressApp(), {
-  history,
+  services,
   authorize: (req: Request) => (req as Request & { authUserId?: string }).authUserId ?? null,
 });
 

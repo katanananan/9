@@ -1,13 +1,13 @@
 import express from "express";
 import { networkInterfaces } from "node:os";
 import { config } from "./config.js";
-import { History } from "./history.js";
+import { Services } from "./services.js";
 import { mountWebRoutes, tokenAuthorizer } from "./web/routes.js";
 
-// グラスなしで試す: スマホのブラウザで撮影 → 査定
+// グラスなしで試す: スマホのブラウザで撮影 → 査定 → 在庫 → 販売
 const app = express();
 mountWebRoutes(app, {
-  history: new History(config.historyFile),
+  services: new Services(config.dataDir),
   authorize: tokenAuthorizer(config.webAccessToken),
 });
 

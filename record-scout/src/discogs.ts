@@ -15,18 +15,42 @@ interface SearchResult {
   community?: { have?: number; want?: number };
 }
 
-async function discogsGet<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+async function discogsRequest<T>(
+  method: "GET" | "POST",
+  path: string,
+  params: Record<string, string> = {},
+  body?: unknown,
+): Promise<T> {
   const url = new URL(path, API);
   for (const [k, v] of Object.entries(params)) if (v) url.searchParams.set(k, v);
   const res = await fetch(url, {
+    method,
     headers: {
       Authorization: `Discogs token=${config.discogsToken}`,
       "User-Agent": USER_AGENT,
+      ...(body ? { "Content-Type": "application/json" } : {}),
     },
-    signal: AbortSignal.timeout(8000),
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(method === "GET" ? 8000 : 15000),
   });
-  if (!res.ok) throw new Error(`Discogs ${path}: HTTP ${res.status}`);
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new DiscogsError(res.status, `Discogs ${method} ${path}: HTTP ${res.status} ${detail.slice(0, 200)}`);
+  }
   return (await res.json()) as T;
+}
+
+const discogsGet = <T>(path: string, params: Record<string, string> = {}) =>
+  discogsRequest<T>("GET", path, params);
+
+export class DiscogsError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "DiscogsError";
+  }
 }
 
 /** 認識結果から Discogs の検索条件を作る（バーコード → 品番 → 名前の順に確かな手がかりを使う） */
@@ -107,4 +131,40 @@ export async function lookupDiscogs(rec: Recognition): Promise<DiscogsSummary | 
           }))
         : [],
   };
+}
+
+export interface NewListing {
+  releaseId: number;
+  /** 盤の状態（"Very Good Plus (VG+)" など Discogs の表記そのまま） */
+  condition: string;
+  /** ジャケットの状態（Discogs 表記、または Generic / Not Graded / No Cover） */
+  sleeveCondition?: string;
+  /** 価格（Discogs アカウントで設定した販売通貨） */
+  price: number;
+  comments?: string;
+  status: "For Sale" | "Draft";
+  allowOffers?: boolean;
+  /** 自分の在庫 ID（Discogs 側の external_id に入れて照合に使う） */
+  externalId?: string;
+}
+
+/** Discogs のマーケットプレイスに出品する（個人アクセストークンの持ち主の出品として登録） */
+export async function createDiscogsListing(listing: NewListing): Promise<{ listingId: number | null }> {
+  if (!config.discogsToken) throw new Error("DISCOGS_TOKEN が設定されていません");
+  const res = await discogsRequest<{ listing_id?: number; id?: number }>(
+    "POST",
+    "/marketplace/listings",
+    {},
+    {
+      release_id: listing.releaseId,
+      condition: listing.condition,
+      ...(listing.sleeveCondition ? { sleeve_condition: listing.sleeveCondition } : {}),
+      price: listing.price,
+      status: listing.status,
+      ...(listing.comments ? { comments: listing.comments } : {}),
+      ...(listing.allowOffers != null ? { allow_offers: listing.allowOffers } : {}),
+      ...(listing.externalId ? { external_id: listing.externalId } : {}),
+    },
+  );
+  return { listingId: res.listing_id ?? res.id ?? null };
 }
