@@ -110,6 +110,8 @@ export const config = {
 
   /** スマホ用 Web 画面（npm run web）を外に公開するときの合言葉。空なら誰でも使える */
   webAccessToken: env("WEB_ACCESS_TOKEN"),
+  /** トンネル（cloudflared / ngrok）で外に出すときの URL。QR コードに使い、合言葉が無ければ自動で作る */
+  publicUrl: env("PUBLIC_URL"),
 };
 
 export type Config = typeof config;

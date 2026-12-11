@@ -75,7 +75,7 @@ MentraOS アプリの Webview、または `npm run web` で開く画面です。
 | カメラ＋画面つきの MentraOS グラス | ○ | ○ | 撮影 → 結果を**表示**（「買い」は声でも） |
 | Even Realities G1 / Vuzix Z100 | × | ○ | カメラが無いので単体では撮影できません |
 
-グラスがなくても **スマホのブラウザで同じことができます**（下の「スマホで使う」）。
+グラスがなくても **iPhone などのスマホのブラウザで同じことができます**（下の「iPhone で使う」）。
 
 ---
 
@@ -99,17 +99,50 @@ ant auth login            # または .env に ANTHROPIC_API_KEY
 > 先に `/login` をやり直してください。そのままだと Claude Code がこのサインインに切り替わり、
 > それまでの会話が Console の組織に送られて課金されることがあります。
 
-## スマホで使う（グラスなし）
+## iPhone で使う（グラスなし）
+
+iPhone だけでは動かないので、**Mac か PC でサーバーを動かし、iPhone の Safari で開きます**。
+
+### 1. Mac / PC で起動
 
 ```bash
 npm run web
 ```
 
-表示された `http://192.168.x.x:3000/` を同じ Wi-Fi のスマホで開き、上の「店」に今いる店名を入れて「📷 撮って査定」。
-写真アプリで撮りためた写真は「🖼 まとめて」で一度に送れます。
+ターミナルに **QR コード** が出るので、iPhone の標準カメラで読み取って Safari で開きます
+（iPhone と Mac/PC は**同じ Wi-Fi** に）。初回に Mac が「受信接続を許可しますか？」と聞いてきたら「許可」。
 
-> インターネットに公開する（ngrok など）ときは `.env` に `WEB_ACCESS_TOKEN=好きな合言葉` を入れ、
-> `https://…/?token=合言葉` で開いてください。合言葉なしだと誰でもあなたの Claude の利用枠を使えてしまいます。
+開けないとき: ゲスト Wi-Fi や VPN だと端末どうしがつながらないことがあります。表示された `http://192.168.x.x:3000/` を直接入力しても同じです。
+
+### 2. 使い方
+
+1. 上の「店」に今いる店名を入れる（任意）
+2. 「📷 撮って査定」→ カメラが開くので、**値札とジャケットが両方写るように**撮る
+3. 数秒で速報、30 秒〜1 分で確定。待たずに次の盤を撮って OK
+4. 「買い ◎」なら「買った」→ 在庫タブで出品文づくり・売却の記録
+
+Safari の共有ボタン →「ホーム画面に追加」で、アプリのように全画面で開けます。
+
+### 3. お店で使う（家の Wi-Fi の外から）
+
+家の Mac/PC を起動したまま、[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) で外から開けるようにします（アカウント不要）。
+
+```bash
+brew install cloudflared                          # Windows: winget install --id Cloudflare.cloudflared
+cloudflared tunnel --url http://localhost:3000    # https://○○○.trycloudflare.com が表示される
+```
+
+別のターミナルで、表示された URL を `PUBLIC_URL` に入れて起動します。
+
+```bash
+PUBLIC_URL=https://○○○.trycloudflare.com npm run web
+```
+
+**合言葉（token）が自動で作られ、QR コードに入ります**。QR を読んで開けば、そのまま外でも使えます（合言葉なしの人は使えません）。
+
+- トンネルの URL と自動の合言葉は起動のたびに変わります。合言葉を固定したいときは `.env` に `WEB_ACCESS_TOKEN=好きな合言葉`
+- Mac/PC がスリープすると止まります
+- ngrok など他のトンネルでも同じです（`PUBLIC_URL` にその URL を）
 
 ## グラスで使う（MentraOS）
 
@@ -248,6 +281,7 @@ npm run appraise -- photo.jpg --json        # 全データを JSON で
 | `VOICE_TRIGGERS` ほか | 上の「操作」 | 音声コマンド（`REPEAT_` / `BOUGHT_` / `DIG_START_` / `DIG_STOP_TRIGGERS`） |
 | `DATA_DIR` | data | 履歴・在庫・相場キャッシュの保存先 |
 | `WEB_ACCESS_TOKEN` | — | `npm run web` を公開するときの合言葉 |
+| `PUBLIC_URL` | — | トンネルで外に出すときの URL（QR コードに使い、合言葉が無ければ自動で作る） |
 
 ## API
 
