@@ -1,0 +1,47 @@
+{
+ "sculta": "0.4.6",
+ "models": [
+  {
+   "name": "comet",
+   "file": "comet.glb",
+   "preview": "comet.png",
+   "size": 1.2,
+   "forward": "-x"
+  },
+  {
+   "name": "crystal",
+   "file": "crystal.glb",
+   "preview": "crystal.png",
+   "size": 1.0,
+   "forward": null
+  },
+  {
+   "name": "meteor",
+   "file": "meteor.glb",
+   "preview": "meteor.png",
+   "size": 0.9,
+   "forward": null
+  },
+  {
+   "name": "orrery",
+   "file": "orrery.glb",
+   "preview": "orrery.png",
+   "size": 1.0,
+   "forward": null
+  },
+  {
+   "name": "star",
+   "file": "star.glb",
+   "preview": "star.png",
+   "size": 0.9,
+   "forward": null
+  },
+  {
+   "name": "sun_wheel",
+   "file": "sun_wheel.glb",
+   "preview": "sun_wheel.png",
+   "size": 1.0,
+   "forward": null
+  }
+ ]
+}

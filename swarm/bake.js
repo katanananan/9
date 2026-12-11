@@ -1,7 +1,7 @@
 // Blender に持っていくための書き出し（blender_import.py で読み込む）
 //
-//   swarm_bake.json  … フレームごとの、魚・惑星・骨・仮面の位置と向きと大きさ、魚の泳ぎ（体のくねり）、カメラ
-//   swarm_forms.glb  … 使った惑星・骨・仮面の形（魚の形は kit/fish/*.glb をそのまま使う）
+//   swarm_bake.json  … フレームごとの、魚・惑星・骨・仮面・Forma の立体の位置と向きと大きさ、魚の泳ぎ（体のくねり）、カメラ
+//   swarm_forms.glb  … 使った惑星・骨・仮面・Forma の立体の形（魚の形は kit/fish/*.glb をそのまま使う）
 //
 // 座標はこのページと同じ（Y が上, メートル）。Blender 側で Z が上に直す。
 

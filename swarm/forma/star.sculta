@@ -1,0 +1,7 @@
+# 星: 光る棘の玉
+# swarm: {"size": 0.9}
+_spikeA = cone(0.09, 0.0, 0.42, segs=8) | rot(0, 90, 0) | move(0.3, 0, 0) | radial(8)
+_spikeB = cone(0.07, 0.0, 0.32, segs=8) | rot(0, 90, 0) | move(0.26, 0, 0) | rot(0, 0, 22.5) | radial(8) | rot(90, 0, 0)
+_spikeC = cone(0.08, 0.0, 0.38, segs=8, z0=0.12) | add(cone(0.08, 0.0, 0.38, segs=8, z0=0.12) | rot(180, 0, 0))
+star = sphere(0.2, segs=32) | add(_spikeA) | add(_spikeB) | add(_spikeC)
+  | mat("star_light", color=(1.0, 0.84, 0.55), emissive=(1.0, 0.62, 0.25), emissive_strength=3.0, roughness=0.4)

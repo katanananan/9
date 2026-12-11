@@ -1,4 +1,5 @@
-// forms.js — 魚の「変身先」: 惑星・骨（魚の骨格）・仮面。すべてプログラムで作る（外部の素材なし）。
+// forms.js — 魚の「変身先」: 惑星・骨（魚の骨格）・仮面・Forma の立体。すべてプログラムで作る（外部の素材なし）。
+// Forma の立体は、swarm/forma/*.sculta を tools/make_forma.py で形にした forms/forma/*.glb。
 //
 // どれも長さ 1（魚の頭が +Z）を基準に作り、魚の大きさに合わせて縮める。
 // 種類ごとにいくつかの色・形のバリエーションを用意して、魚ごとに 1 つ選ぶ。
@@ -6,8 +7,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export const FORMS = ['fish', 'planet', 'bone', 'mask'];
+export const FORMS = ['fish', 'planet', 'bone', 'mask', 'forma'];
 
 function rngOf(seed) {
   let a = (seed >>> 0) || 1;
@@ -342,7 +344,71 @@ export async function loadFormAssets(base = './forms/') {
     console.warn('forms/ を読み込めませんでした（簡単な形を使います）:', e.message);
     ASSETS = null;
   }
+  await loadForma(`${base}forma/`);
   return !!ASSETS;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Forma（Sculta）で作った立体: forms/forma/forma.json の一覧と glb
+// ---------------------------------------------------------------------------------------------
+
+let FORMA = [];
+
+// Sculta の座標（Z が上）の軸 → three.js（Y が上）の軸
+const FORMA_AXES = {
+  '+x': [1, 0, 0], '-x': [-1, 0, 0], '+y': [0, 0, -1], '-y': [0, 0, 1], '+z': [0, 1, 0], '-z': [0, -1, 0],
+};
+
+async function loadForma(base) {
+  FORMA = [];
+  try {
+    const res = await fetch(`${base}forma.json`);
+    if (!res.ok) return;
+    const meta = await res.json();
+    const loader = new GLTFLoader();
+    for (const m of meta.models ?? []) {
+      try {
+        const gltf = await loader.loadAsync(base + m.file);
+        FORMA.push(formaTemplate(m, gltf.scene));
+      } catch (e) {
+        console.warn(`forma/${m.file} を読み込めませんでした:`, e.message);
+      }
+    }
+  } catch (e) {
+    console.warn('forms/forma/ を読み込めませんでした:', e.message);
+  }
+}
+
+// glb の中身を 1 つの形にまとめる: 中心を原点に、いちばん長い所を 1 に。forward の軸を +Z（魚の頭の向き）に
+function formaTemplate(m, root) {
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (mat.transparent) mat.depthWrite = false;
+    }
+    parts.push({ geo, mat: o.material });
+  });
+  const fix = new THREE.Matrix4();
+  if (m.forward && FORMA_AXES[m.forward]) {
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...FORMA_AXES[m.forward]), new THREE.Vector3(0, 0, 1));
+    fix.makeRotationFromQuaternion(q);
+  }
+  const box = new THREE.Box3();
+  for (const p of parts) {
+    p.geo.applyMatrix4(fix);
+    p.geo.computeBoundingBox();
+    box.union(p.geo.boundingBox);
+  }
+  const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  const k = (m.size ?? 1) / Math.max(size.x, size.y, size.z, 1e-6);
+  for (const p of parts) {
+    p.geo.translate(-c.x, -c.y, -c.z).scale(k, k, k);
+    if (!p.geo.attributes.normal) p.geo.computeVertexNormals();
+  }
+  return { name: m.name, parts, forward: !!m.forward };
 }
 
 // 夜側を暗くする（まわりの光を弱める）。宇宙に浮かぶ星らしく
@@ -541,6 +607,19 @@ function maskGeometryFromData(m, step) {
   return g;
 }
 
+// 金属の映り込み用の、部屋の光（renderer がないときは null）
+function roomEnv(renderer) {
+  if (!renderer) return null;
+  try {
+    const pm = new THREE.PMREMGenerator(renderer);
+    const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+    return env;
+  } catch {
+    return null;
+  }
+}
+
 function lodOf(levels, size) {
   const lod = new THREE.LOD();
   levels.forEach(([mesh, k]) => lod.addLevel(mesh, k * size));
@@ -556,6 +635,8 @@ export class FormLibrary {
     this.real = !!ASSETS;
     this.boneGeos = [0, 1, 2].map((v) => boneGeometry(v));
     this.boneMat = new THREE.MeshStandardMaterial({ color: '#efe6d2', vertexColors: true, roughness: 0.6, metalness: 0 });
+    this.env = roomEnv(renderer);
+    this.buildForma();
     if (ASSETS) {
       this.buildReal(rng, renderer);
       return;
@@ -590,14 +671,7 @@ export class FormLibrary {
   }
 
   buildReal(rng, renderer) {
-    let env = null;
-    if (renderer) {
-      try {
-        const pm = new THREE.PMREMGenerator(renderer);
-        env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-        pm.dispose();
-      } catch { env = null; }
-    }
+    const env = this.env;
     this.sphereGeos = [[128, 64], [48, 24], [20, 10]].map(([a, b]) => new THREE.SphereGeometry(1, a, b));
     this.cloudGeos = [[128, 64], [48, 24], [20, 10]].map(([a, b]) => new THREE.SphereGeometry(1.012, a, b));
     this.atmoGeo = new THREE.SphereGeometry(1.035, 48, 24);
@@ -643,6 +717,46 @@ export class FormLibrary {
     });
   }
 
+  // Forma の立体。金属は映り込みがないと黒く沈むので、部屋の光を映す。forms/forma/ がなければ仮の形（正二十面体）
+  buildForma() {
+    // 選ぶ順番は惑星などとは別の乱数で（forma を足しても、今までの群れの見た目が変わらないように）
+    this.formaRng = rngOf(7717);
+    if (!FORMA.length) {
+      const mat = new THREE.MeshStandardMaterial({ color: '#d9a441', metalness: 0.9, roughness: 0.35, envMap: this.env, envMapIntensity: 0.7 });
+      this.forma = [{ name: 'placeholder', parts: [{ geo: new THREE.IcosahedronGeometry(0.5, 0), mat }], forward: false }];
+      return;
+    }
+    for (const f of FORMA) {
+      for (const p of f.parts) {
+        for (const mat of Array.isArray(p.mat) ? p.mat : [p.mat]) {
+          if (mat.isMeshStandardMaterial && this.env && !mat.envMap) {
+            mat.envMap = this.env;
+            mat.envMapIntensity = 0.7;
+          }
+        }
+      }
+    }
+    this.forma = FORMA;
+  }
+
+  formaInstance(len) {
+    const r = this.formaRng;
+    const fk = Math.floor(r() * this.forma.length);
+    const f = this.forma[fk];
+    const g = new THREE.Group();
+    f.parts.forEach((p, j) => {
+      const mesh = new THREE.Mesh(p.geo, p.mat);
+      mesh.userData.formKey = `forma${fk}_${j}`;
+      g.add(mesh);
+    });
+    g.scale.setScalar(len * 0.9);
+    // 進む向きのない物は、ばらばらの軸でゆっくり回る
+    g.userData.forward = f.forward;
+    g.userData.spin = f.forward ? null : [(r() - 0.5) * 1.2, (0.3 + r() * 0.6) * (r() < 0.5 ? -1 : 1), (r() - 0.5) * 0.8];
+    g.userData.phase = r() * 6.28;
+    return g;
+  }
+
   // 大気の明るい側を、光の向き（ワールド座標）に合わせる
   setSun(dir) {
     this.sun.value.copy(dir).normalize();
@@ -671,9 +785,10 @@ export class FormLibrary {
     const mask = new THREE.Mesh(m.geo, m.mat);
     mask.scale.setScalar(len * 0.95);
     mask.userData.wobble = rng() * 6.28;
-    group.add(planet, bone, mask);
+    const forma = this.formaInstance(len);
+    group.add(planet, bone, mask, forma);
     for (const o of group.children) o.visible = false;
-    return { group, planet, bone, mask };
+    return { group, planet, bone, mask, forma };
   }
 
   instanceReal(rng, len) {
@@ -725,8 +840,9 @@ export class FormLibrary {
     mask.userData.wobble = rng() * 6.28;
     mask.userData.formKey = `mask${mk}`;
     mask.userData.exportMesh = m1;
-    group.add(planet, bone, mask);
+    const forma = this.formaInstance(len);
+    group.add(planet, bone, mask, forma);
     for (const o of group.children) o.visible = false;
-    return { group, planet, bone, mask };
+    return { group, planet, bone, mask, forma };
   }
 }

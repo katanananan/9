@@ -206,6 +206,7 @@ python tools/composite.py footage.mp4 --layers fish_png --matte matte --out chec
 | 惑星 `planet` | 地球型・月・水星・火星・木星・土星・天王星・海王星・金星・氷の星・火山の星・溶岩の星・太陽の 13 種類。雲・大気のふち・クレーター・ガスの渦・輪。ゆっくり自転し、夜側は暗く沈む |
 | 骨 `bone` | 魚の骨格（頭・背骨・肋骨・ひれ）。泳ぐ向きのまま首を振る |
 | 仮面 `mask` | 木を彫った民族の仮面ふうの面 7 種類と青銅の面 1 種類。顔に沿って丸く巻き、角やくちばしは丸い立体。縁は面取り、裏はくり抜き。ノミ跡・木目・剥げた顔料・ひび・汚れ。いつもカメラの方を向いて、少し揺れる |
+| Forma の立体 `forma` | [Forma（いまの名前は Sculta）](https://github.com/wrong-nebula/sculta)で作った立体。太陽の円盤・天球儀・結晶・隕石・星・彗星の 6 種類（`forma/` のスクリプトで足せる）。ゆっくり回る。彗星は頭を進む向きに向ける |
 | いろいろ `mix` | 上の形が魚ごとに混ざる（`morph.mix` に入れた形から選ぶ。初期値は魚と惑星だけ） |
 
 | 設定 | 内容 |
@@ -260,6 +261,38 @@ morph: { keys: [[18, 'planet'], [48, 'fish'], [70, 'planet'], [88, 'mix']], mix:
 transition: { enabled: true, frame: 100, spread: 8, form: 'mix', mix: ['planet', 'planet', 'fish'],
               count: 90, size: 1.1, speed: 7 },
 render: { step: 2 },     // 2 コマ打ち
+```
+
+### Forma（Sculta）で立体を作って足す（`forma/`）
+
+[Forma](https://github.com/wrong-nebula/sculta) は、短いスクリプトから立体を作る小さな 3D エンジンです（いまは **Sculta** という名前。npm の `sculta-3d`）。
+`forma/` のスクリプト（`.sculta`）を形にして `forms/forma/` に書き出すと、群れの形 `forma` として使えます。
+
+```bash
+cd swarm && npm install                       # Sculta（sculta-3d）も入る
+cd .. && python tools/make_forma.py           # forma/*.sculta → forms/forma/*.glb と forma.json
+python tools/make_forma.py --names star,comet --preview   # 一部だけ作り直して、swarm/preview_forma.png に一覧
+```
+
+新しい形を足すときは、`forma/` に `名前.sculta` を置いて `make_forma.py` を実行します。書き方は `npx sculta spec`、または
+[Sculta の README](https://github.com/wrong-nebula/sculta)。例（光の棘の玉）:
+
+```text
+# swarm: {"size": 0.9}
+_spikes = cone(0.09, 0.0, 0.42, segs=8) | rot(0, 90, 0) | move(0.3, 0, 0) | radial(8)
+star = sphere(0.2, segs=32) | add(_spikes)
+  | mat("star_light", color=(1.0, 0.84, 0.55), emissive=(1.0, 0.62, 0.25), emissive_strength=3.0)
+```
+
+- 先頭の `# swarm: {...}` で群れでの扱いを決める。`size` は大きさ（1 = 魚と同じくらい）。`forward` を書くと（例 `"-x"`）、その軸を進む向きに向ける。書かなければ、ゆっくり回る
+- 色・金属っぽさ・ツヤ・光る所（`mat(...)`）はそのまま使われる。Blender 用の書き出しにも入る
+- 使うときは、変身のキーや「いろいろ」に `"forma"` を入れる。例 `morph.mix: ["fish", "planet", "forma"]`、`transition.form: "forma"`
+- `forms/forma/` がないときは、仮の形（金色の正二十面体）になる
+
+Claude Code から Sculta を直接使う（形を作りながら確かめる）なら、リポジトリのフォルダで次を 1 回実行して MCP サーバーを足します:
+
+```bash
+claude mcp add sculta -- npx -y -p sculta-3d@0.4.6 sculta-mcp
 ```
 
 ### 演奏シーンの背景に混ぜる
@@ -354,8 +387,9 @@ ffmpeg -i footage.mp4 -framerate 30 -start_number 1 -i fish_png/fish_%04d.png \
 | `swarm.js` | カメラの読み込み、群れのシミュレーション、描画 |
 | `config.js` | 設定の初期値 |
 | `environment.js` | 背景の差し替え（海の中: 水・砂・岩・海藻・光・漂う粒） |
-| `forms.js` | 変身の形（惑星・骨・仮面）。`forms/` の質感を読み込む |
+| `forms.js` | 変身の形（惑星・骨・仮面・Forma の立体）。`forms/` の質感と `forms/forma/` の立体を読み込む |
 | `forms/` | 惑星と仮面の質感（`tools/make_forms.py` で作る） |
+| `forma/` | Forma（Sculta）の立体のスクリプト（`tools/make_forma.py` で `forms/forma/` に書き出す） |
 | `bake.js` | Blender 用の書き出し（動き・形・カメラ） |
 | `blender_import.py` | Blender への読み込み（アドオン兼コマンドライン） |
 | `setup.py` | three.js と Fish Kit の魚をダウンロード（`vendor/`・`kit/` に入る） |

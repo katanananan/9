@@ -1,0 +1,9 @@
+# 太陽の円盤: 長短 12 本ずつの光の棘と、中央のふくらみ。古い金
+# swarm: {"size": 1.0}
+_disc = cyl(0.42, 0.06, segs=64) | bevel(outer_rim, 0.015, segs=2)
+_boss = sphere(0.2, segs=40) | scale(1, 1, 0.45) | move(0, 0, 0.03)
+_rayL = cone(0.07, 0.004, 0.36, segs=12) | rot(0, 90, 0) | move(0.56, 0, 0) | radial(12)
+_rayS = cone(0.045, 0.004, 0.2, segs=12) | rot(0, 90, 0) | move(0.5, 0, 0) | rot(0, 0, 15) | radial(12)
+_ring = torus(0.33, 0.018, segs=64) | move(0, 0, 0.035)
+sun_wheel = _disc | add(_boss) | add(_rayL) | add(_rayS) | add(_ring)
+  | mat("old_gold", color=(0.86, 0.62, 0.26), metallic=0.95, roughness=0.32)

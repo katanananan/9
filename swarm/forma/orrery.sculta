@@ -1,0 +1,10 @@
+# 天球儀: 傾いた 3 本の輪と玉、中で光る核
+# swarm: {"size": 1.0}
+_r1 = torus(0.48, 0.022, segs=72)
+_r2 = torus(0.44, 0.02, segs=72) | rot(70, 0, 0)
+_r3 = torus(0.40, 0.018, segs=72) | rot(0, 70, 30)
+_beads = sphere(0.045, segs=16) | move(0.48, 0, 0) | radial(8)
+rings = _r1 | add(_r2) | add(_r3) | add(_beads)
+  | mat("brass", color=(0.78, 0.6, 0.32), metallic=0.92, roughness=0.3)
+core = sphere(0.17, segs=40)
+  | mat("ember", color=(1.0, 0.55, 0.2), emissive=(1.0, 0.45, 0.12), emissive_strength=2.5, roughness=0.6)

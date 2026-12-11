@@ -5,9 +5,11 @@
   "scripts": {
     "setup": "python setup.py",
     "serve": "python -m http.server 8000",
-    "render": "node render_headless.cjs"
+    "render": "node render_headless.cjs",
+    "forma": "python ../tools/make_forma.py"
   },
   "devDependencies": {
-    "playwright": "^1.49.0"
+    "playwright": "^1.49.0",
+    "sculta-3d": "0.4.6"
   }
 }

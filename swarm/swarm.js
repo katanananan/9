@@ -986,6 +986,7 @@ export class SwarmView {
         set.planet.visible = form === 'planet';
         set.bone.visible = form === 'bone';
         set.mask.visible = form === 'mask';
+        if (set.forma) set.forma.visible = form === 'forma';
       }
       this.animateForm(set, form, time, i, camPos, this.actors[i].object);
     }
@@ -1001,6 +1002,11 @@ export class SwarmView {
       root.updateMatrixWorld();
       set.mask.lookAt(camPos);
       set.mask.rotateZ(Math.sin(time * 1.4 + set.mask.userData.wobble) * 0.18);
+    }
+    else if (form === 'forma' && set.forma) {
+      const u = set.forma.userData;
+      if (u.spin) set.forma.rotation.set(u.phase + time * u.spin[0], u.phase * 2 + time * u.spin[1], time * u.spin[2]);
+      else set.forma.rotation.set(0, 0, Math.sin(time * 1.1 + u.phase) * 0.25);     // 進む向きのまま、少し傾く
     }
   }
 
@@ -1079,7 +1085,7 @@ export class SwarmView {
       w.object.visible = w.active;
       if (!w.active) { w.object.position.set(0, -1e4, 0); continue; }
       w.object.position.copy(w.posT).addScaledVector(w.vel, dt);
-      if (w.kind === 'fish' || w.kind === 'bone') {
+      if (w.kind === 'fish' || w.kind === 'bone' || (w.kind === 'forma' && w.set.forma.userData.forward)) {
         w.object.lookAt(tgt.copy(w.object.position).add(w.vel));
       } else {
         w.object.quaternion.identity();

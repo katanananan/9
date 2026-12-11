@@ -7,7 +7,7 @@ swarm_bake.json と swarm_forms.glb を、そのまま Blender のオブジェ�
   - tracking_composite.py でトラッキングしたシーンに読み込めば、カメラはそのまま（実写と合う）
   - Cycles で本物の影・映り込み・被写界深度・モーションブラーが付く
   - 魚は Fish Kit の形（kit/fish/*.glb）に、泳ぐくねり（ジオメトリノード）を付ける
-  - 惑星・骨・仮面はページと同じ形。形が切り替わるコマ・コマ打ちもそのまま
+  - 惑星・骨・仮面・Forma の立体はページと同じ形。形が切り替わるコマ・コマ打ちもそのまま
 
 使い方:
     # トラッキング済みのシーンに読み込んで保存
@@ -145,7 +145,7 @@ class Assets:
             if os.path.exists(path):
                 self.meshes.update(_import_glb(path, self.coll))
             else:
-                log(f"形のファイルがありません: {path}（惑星・骨・仮面は読み込まれません）")
+                log(f"形のファイルがありません: {path}（惑星・骨・仮面・Forma の立体は読み込まれません）")
 
     def mesh(self, asset):
         if asset in self.meshes:

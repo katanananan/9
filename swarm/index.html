@@ -91,7 +91,7 @@
     <div id="lightControls"></div>
 
     <h2>変身・トランジション</h2>
-    <p class="sub">魚が惑星・骨・仮面に変わる（コマ送り）。トランジションは画面いっぱいに物が飛んできて、そのフレームでカットを切り替えます。</p>
+    <p class="sub">魚が惑星・骨・仮面・Forma の立体に変わる（コマ送り）。トランジションは画面いっぱいに物が飛んできて、そのフレームでカットを切り替えます。</p>
     <div id="morphControls"></div>
 
     <h2>背景・地面（海の中にする）</h2>
@@ -215,7 +215,7 @@ const CONTROLS = [
   ['morphControls', 'render.step', '動きのコマ打ち（1 = なめらか）', 'range', [1, 4, 1], 'none'],
   ['morphControls', 'transition.enabled', 'トランジション（画面いっぱいに物が来る）', 'checkbox', null, 'forms'],
   ['morphControls', 'transition.frame', '画面が埋まるフレーム', 'number', null, 'forms'],
-  ['morphControls', 'transition.form', '飛んでくる物', 'select', [['mix', 'いろいろ'], ['planet', '惑星'], ['fish', '魚'], ['bone', '骨'], ['mask', '仮面']], 'forms'],
+  ['morphControls', 'transition.form', '飛んでくる物', 'select', [['mix', 'いろいろ'], ['planet', '惑星'], ['fish', '魚'], ['bone', '骨'], ['mask', '仮面'], ['forma', 'Forma の立体']], 'forms'],
   ['morphControls', 'transition.mix', '「いろいろ」で飛んでくる物', 'json', null, 'forms'],
   ['morphControls', 'transition.count', '数', 'range', [10, 400, 5], 'forms'],
   ['morphControls', 'transition.size', '大きさ', 'range', [0.3, 3, 0.05], 'forms'],
