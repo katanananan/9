@@ -36,6 +36,8 @@ FOR YOU                              ← 結果
 スマホ側の画面（MentraOS アプリの Webview、または `npm run web`）では、根拠にした落札・出品のリンク、
 再発盤との混同などの注意点、査定履歴が見られます。
 
+<img src="docs/phone-screen-sample.png" width="320" alt="スマホ画面の例（サンプルデータ）">
+
 ---
 
 ## 対応するグラス
